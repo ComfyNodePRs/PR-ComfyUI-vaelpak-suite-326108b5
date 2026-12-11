@@ -210,7 +210,9 @@ function injectDialogStyle() {
   const style = document.createElement("style");
   style.textContent = `
 .lrc-dialog {
-  width: min(960px, 92vw); height: min(700px, 88vh); padding: 0;
+  position: fixed; inset: 0; margin: auto;
+  width: min(960px, 92vw); height: min(700px, 88vh);
+  max-width: 92vw; max-height: 88vh; box-sizing: border-box; padding: 0;
   border: 1px solid var(--border-color, #444);
   border-radius: 10px; background: var(--comfy-menu-bg, #202020);
   color: var(--fg-color, #ddd); overflow: hidden;
@@ -270,24 +272,78 @@ function getNodeDefStore() {
   }
 }
 
-function compatibleNodes(type, direction, query) {
+const poolCache = new Map();
+
+function fuzzyScore(query, value) {
+  const q = query.toLowerCase();
+  const s = String(value ?? "").toLowerCase();
+  if (!q || !s) return 0;
+  if (s === q) return 1000;
+  if (s.startsWith(q)) return 900 - s.length * 0.5;
+  if (s.includes(q)) return 800 - s.indexOf(q) * 2 - s.length * 0.1;
+
+  const compactQ = q.replace(/[^a-z0-9]/g, "");
+  const compactS = s.replace(/[^a-z0-9]/g, "");
+  if (!compactQ) return 0;
+  if (compactS === compactQ) return 950;
+  if (compactS.includes(compactQ)) return 700 - compactS.indexOf(compactQ) * 2;
+
+  let qi = 0;
+  let gaps = 0;
+  let last = -1;
+  for (let i = 0; i < compactS.length && qi < compactQ.length; i += 1) {
+    if (compactS[i] === compactQ[qi]) {
+      if (last >= 0) gaps += i - last - 1;
+      last = i;
+      qi += 1;
+    }
+  }
+  if (qi === compactQ.length) return 500 - gaps * 3 - compactS.length * 0.1;
+  return 0;
+}
+
+function compatiblePool(type, direction) {
+  const key = `${direction}:${type}`;
+  if (poolCache.has(key)) return poolCache.get(key);
+
   const store = getNodeDefStore();
   const service = store?.nodeSearchService;
+  let pool = [];
   if (service) {
     try {
       const filter = direction === "out" ? service.inputTypeFilter : service.outputTypeFilter;
-      const rows = service.searchNode(query, [{ filterDef: filter, value: type }], { limit: 60 });
-      return rows.map((row) => row.name);
+      pool = service.searchNode("", [{ filterDef: filter, value: type }], { limit: 5000 });
     } catch (error) {
-      // fall through
+      pool = [];
     }
   }
-  const registry = nodeRegistry();
-  if (!registry) return [];
-  const needle = query.toLowerCase();
-  return Object.keys(registry)
-    .filter((name) => name.toLowerCase().includes(needle))
-    .slice(0, 60);
+  if (!pool.length) {
+    const registry = nodeRegistry();
+    pool = registry
+      ? Object.keys(registry).map((name) => ({ name, display_name: name }))
+      : [];
+  }
+  poolCache.set(key, pool);
+  return pool;
+}
+
+function compatibleNodes(type, direction, query) {
+  const pool = compatiblePool(type, direction);
+  const q = query.trim().toLowerCase();
+  if (!q) return pool.slice(0, 60).map((row) => row.name);
+
+  return pool
+    .map((row) => ({
+      name: row.name,
+      score: Math.max(
+        fuzzyScore(q, row.name),
+        fuzzyScore(q, row.display_name ?? row.name),
+      ),
+    }))
+    .filter((row) => row.score > 0)
+    .sort((a, b) => b.score - a.score || a.name.length - b.name.length)
+    .slice(0, 60)
+    .map((row) => row.name);
 }
 
 function openEditor() {
@@ -344,7 +400,9 @@ function openEditor() {
       </footer>
     </div>`;
 
-  document.body.appendChild(dialog);
+  const settingsRow = document.querySelector(`[data-setting-id="${SETTING_ENABLED}"]`);
+  const host = settingsRow?.closest('[role="dialog"], .p-dialog') ?? document.body;
+  host.appendChild(dialog);
 
   const $ = (selector) => dialog.querySelector(selector);
   const enabledInput = $(".lrc-enabled");
@@ -355,6 +413,14 @@ function openEditor() {
   const searchInput = $(".lrc-node-search");
   const resultsEl = $(".lrc-results");
   const errorEl = $(".lrc-error");
+
+  const onDocPointerDown = (event) => {
+    if (!dialog.isConnected) return;
+    if (!dialog.querySelector(".lrc-add-node")?.contains(event.target)) {
+      resultsEl.classList.remove("open");
+    }
+  };
+  document.addEventListener("pointerdown", onDocPointerDown, true);
 
   enabledInput.checked = getSetting(SETTING_ENABLED, true);
   limitInput.value = String(clampLimit(getSetting(SETTING_LIMIT, defaults.limit ?? DEFAULT_LIMIT)));
@@ -527,7 +593,10 @@ function openEditor() {
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) dialog.close();
   });
-  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("close", () => {
+    document.removeEventListener("pointerdown", onDocPointerDown, true);
+    dialog.remove();
+  });
 
   for (const tab of dialog.querySelectorAll(".lrc-tab")) {
     tab.addEventListener("click", () => {
@@ -549,7 +618,6 @@ function openEditor() {
 
   searchInput.addEventListener("input", renderResults);
   searchInput.addEventListener("focus", renderResults);
-  searchInput.addEventListener("blur", () => setTimeout(() => resultsEl.classList.remove("open"), 120));
 
   dialog.querySelector(".lrc-reset").addEventListener("click", async () => {
     await clearUserTypes();
