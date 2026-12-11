@@ -383,7 +383,7 @@ function displayNameFor(name) {
   return getNodeDefStore()?.nodeDefsByName?.[name]?.display_name ?? name;
 }
 
-function openEditor() {
+function openEditor(options = {}) {
   if (!defaults) {
     console.warn(`${LOG} defaults are still loading`);
     return;
@@ -391,9 +391,9 @@ function openEditor() {
   injectDialogStyle();
 
   let draft = clone(userTypes ?? defaults.types ?? {});
-  let currentType = Object.keys(draft)[0] ?? "IMAGE";
+  let currentType = options.type || Object.keys(draft)[0] || "IMAGE";
   if (!draft[currentType]) draft[currentType] = { out: [], in: [] };
-  let currentDir = "out";
+  let currentDir = options.direction === "in" ? "in" : "out";
 
   const dialog = document.createElement("dialog");
   dialog.className = "lrc-dialog";
@@ -709,6 +709,69 @@ function openEditor() {
   searchInput.focus();
 }
 
+// ── Context-menu entry ────────────────────────────────────────
+
+function injectEditEntry(menu, type, direction) {
+  const root = menu?.root;
+  if (!root || !type) return;
+  if (root.querySelector('[data-lrc-edit="1"]')) return;
+
+  const entries = Array.from(root.querySelectorAll(".litemenu-entry"));
+  const search = entries.find((entry) => entry.textContent.trim() === "Search");
+  let anchor = null;
+
+  if (search) {
+    anchor = search.nextElementSibling?.classList.contains("separator")
+      ? search.nextElementSibling
+      : search;
+  } else {
+    anchor = entries.filter((entry) => entry.classList.contains("separator")).pop() ?? entries.at(-1) ?? null;
+  }
+
+  const entry = document.createElement("div");
+  entry.className = "litemenu-entry submenu";
+  entry.dataset.lrcEdit = "1";
+  entry.textContent = "Edit Suggestions";
+  entry.title = `Edit ${type} ${direction === "out" ? "output" : "input"} suggestions`;
+
+  const stop = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  entry.addEventListener("pointerdown", stop, true);
+  entry.addEventListener("mousedown", stop, true);
+  entry.addEventListener("click", (event) => {
+    stop(event);
+    menu.close?.();
+    app.canvas.current_menu?.close?.();
+    openEditor({ type, direction });
+  }, true);
+
+  if (anchor) anchor.insertAdjacentElement("afterend", entry);
+  else root.appendChild(entry);
+}
+
+function wrapConnectionMenu() {
+  const canvas = app.canvas;
+  if (!canvas || canvas.__linkReleaseCustomizerMenuWrapped) return;
+  const original = canvas.showConnectionMenu.bind(canvas);
+  canvas.showConnectionMenu = (opts) => {
+    const menu = original(opts);
+    try {
+      const slot = opts?.slotFrom ?? opts?.slotTo;
+      const direction = opts?.nodeFrom ? "out" : "in";
+      const title = menu?.root?.querySelector(".litemenu-title")?.textContent ?? "";
+      const titleType = title.includes(" | ") ? title.split(" | ").pop().trim() : "";
+      const type = titleType || (typeof slot?.type === "string" ? slot.type : "");
+      injectEditEntry(menu, type, direction);
+    } catch (error) {
+      console.warn(`${LOG} could not add the context-menu entry`, error);
+    }
+    return menu;
+  };
+  canvas.__linkReleaseCustomizerMenuWrapped = true;
+}
+
 // ── Settings panel button + command ───────────────────────────
 
 function injectSettingsButton() {
@@ -783,6 +846,7 @@ app.registerExtension({
     }
 
     wrapSetDefaults();
+    wrapConnectionMenu();
     const applied = applyAll();
     injectSettingsButton();
     console.info(

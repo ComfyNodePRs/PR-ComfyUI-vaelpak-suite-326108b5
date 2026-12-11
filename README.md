@@ -11,7 +11,7 @@ Drop the folder into `custom_nodes/`, restart ComfyUI once, then reload the brow
 
 ## Edit the lists
 
-Open **Settings → Link Release Customizer** and click **Edit node lists…**, or run the command **“Link Release Customizer: Edit node lists”** from the command palette.
+Open **Settings → Link Release Customizer** and click **Edit node lists…**, run the command **“Link Release Customizer: Edit node lists”**, or use **Edit Suggestions** in the link-release menu itself (it opens the editor on that pin's type and direction).
 
 In the dialog:
 
