@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
-const LOG = "[LinkReleaseCustomizer]";
+const LOG = "[VaelpakLinkCustomizer]";
 const CONFIG_URL = new URL("./link-release-config.json", import.meta.url);
 const FALLBACK_CONFIG_URL = "/extensions/comfyui-link-release-customizer/link-release-config.json";
 const USER_FILE = "link-release-customizer.json";
@@ -412,7 +412,7 @@ function openEditor(options = {}) {
   dialog.innerHTML = `
     <div class="lrc-wrap">
       <header class="lrc-header">
-        <h2>Link Release Customizer</h2>
+        <h2>Link Customizer</h2>
         <button type="button" class="lrc-close">Close</button>
       </header>
       <div class="lrc-globals">
@@ -925,14 +925,14 @@ function injectSettingsButton() {
 }
 
 app.registerExtension({
-  name: "LinkReleaseCustomizer",
+  name: "Vaelpak.LinkCustomizer",
   settings: [
     {
       id: SETTING_ENABLED,
       name: "Enable customized link release lists",
       type: "boolean",
       defaultValue: true,
-      category: ["Link Release Customizer", "General", "Enabled"],
+      category: ["Vaelpak", "Link Customizer", "Enabled"],
       tooltip: "Apply the per-type lists from the editor to the link-release context menu.",
       onChange: () => applyAll(),
     },
@@ -942,7 +942,7 @@ app.registerExtension({
       type: "number",
       defaultValue: DEFAULT_LIMIT,
       attrs: { min: 1, max: 50, step: 1 },
-      category: ["Link Release Customizer", "General", "Limit"],
+      category: ["Vaelpak", "Link Customizer", "Limit"],
       tooltip: "How many entries a customized type shows, including its custom entries.",
       onChange: () => applyAll(),
     },
@@ -950,7 +950,7 @@ app.registerExtension({
   commands: [
     {
       id: "LinkReleaseCustomizer.Edit",
-      label: "Link Release Customizer: Edit node lists",
+      label: "Link Customizer: Edit node lists",
       function: () => openEditor(),
     },
   ],
@@ -974,10 +974,10 @@ app.registerExtension({
     const applied = applyAll();
     injectSettingsButton();
     console.info(
-      `${LOG} applied ${applied} type list(s); edit from Settings › Link Release Customizer`,
+      `${LOG} applied ${applied} type list(s); edit from Settings › Vaelpak › Link Customizer`,
     );
 
-    window.__linkReleaseCustomizer = {
+    window.__vaelpakLinkCustomizer = {
       applyAll,
       openEditor,
       get types() {

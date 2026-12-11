@@ -1,17 +1,17 @@
-# Link Release Customizer
+# Link Customizer
 
-Customizes the bottom section of ComfyUI's **link-release context menu** (drag from a pin, release on empty canvas) per data type.
+Part of the **Vaelpak** suite. Customizes the bottom section of ComfyUI's **link-release context menu** (drag from a pin, release on empty canvas) per data type.
 
 - Scope: the default context menu only. The Shift-release search box and the regular node search are unchanged.
 - No Python nodes. Uninstall by deleting this folder.
 
 ## Install
 
-Drop the folder into `custom_nodes/`, restart ComfyUI once, then reload the browser tab.
+Install **Link Customizer** (registry ID `vaelpak-link-customizer`) from ComfyUI Manager, or drop the folder into `custom_nodes/`, restart ComfyUI once, then reload the browser tab.
 
 ## Edit the lists
 
-Open **Settings → Link Release Customizer** and click **Edit node lists…**, run the command **“Link Release Customizer: Edit node lists”**, or use **Edit Suggestions** in the link-release menu itself (it opens the editor on that pin's type and direction).
+Open **Settings → Vaelpak → Link Customizer** and click **Edit node lists…**, run the command **“Link Customizer: Edit node lists”**, or use **Edit Suggestions** in the link-release menu itself (it opens the editor on that pin's type and direction).
 
 In the dialog:
 
@@ -58,3 +58,7 @@ Saved config lives at `user/default/link-release-customizer.json`. The shipped d
 - The search-box implementation of link release (`Comfy.LinkRelease.Action = search box`, or Shift-release) is not customized.
 - The “Edit node lists…” button is injected next to the `Enabled` setting via `data-setting-id`; if a future frontend changes that markup, use the command instead.
 - If the frontend changes how slot defaults are exposed, the extension logs a warning and leaves the core menu untouched.
+
+## License
+
+MIT. See `LICENSE.txt`.
