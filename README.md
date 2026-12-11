@@ -17,9 +17,10 @@ The editor has two directions: **From output** lists nodes that accept the selec
 ![Link Customizer editor](docs/images/editor.jpg)
 
 - Use the search box to add nodes, the arrows to reorder, and × to remove.
-- Arrow keys move through the search results; Enter adds the highlighted node, and Escape closes the list.
+- Arrow keys and Page Up/Page Down move through the search results; Enter adds the highlighted node, and Escape closes the list.
 - Use **Usage** or **A–Z** next to the search box to change how results are sorted.
-- To copy the current type's lists, choose the target type in the selector and click **Copy to**.
+- Add a data type by choosing it in the **Add or copy a type** dropdown and clicking **Add type**.
+- To copy the current type's lists, choose the target type and click **Copy lists**.
 - **+ Remaining** restores the default suggestions after you remove them; the remaining-defaults entry always stays at the bottom.
 - **Reset all** restores every type; each type also has its own reset button.
 - **Enabled** turns the customized lists on or off, and **Max suggestions** sets how many entries a type shows.

@@ -273,8 +273,12 @@ function injectDialogStyle() {
 .lrc-type .lrc-reset-type, .lrc-type .lrc-remove-type { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; opacity: .5; }
 .lrc-type .lrc-reset-type:hover, .lrc-type .lrc-remove-type:hover { opacity: 1; }
 .lrc-add-type { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-top: 1px solid var(--border-color, #333); }
-.lrc-add-type select { flex: 1 1 100%; min-width: 0; }
+.lrc-add-type-label { flex: 1 1 100%; font-size: 12px; opacity: .75; }
+.lrc-add-type select { flex: 1 1 100%; min-width: 0; padding: 4px 6px; border: 1px solid var(--border-color, #444); border-radius: 6px; background: var(--comfy-input-bg, #2c2c2c); color: inherit; }
 .lrc-add-type button { flex: 1; }
+.lrc-add-type button, .lrc-footer > button, .lrc-warning button, .lrc-confirm button { border: 1px solid var(--border-color, #444); border-radius: 6px; background: var(--comfy-input-bg, #2c2c2c); color: inherit; padding: 4px 10px; cursor: pointer; }
+.lrc-add-type button:hover:not(:disabled), .lrc-footer > button:hover, .lrc-warning button:hover, .lrc-confirm button:hover { background: var(--border-color, #3a3a3a); }
+.lrc-add-type button:disabled { opacity: .45; cursor: default; }
 .lrc-editor { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .lrc-tabs { display: flex; gap: 6px; padding: 10px 12px 0; }
 .lrc-tab { padding: 6px 10px; border-radius: 6px 6px 0 0; border: 1px solid var(--border-color, #333); border-bottom: none; background: transparent; color: inherit; cursor: pointer; }
@@ -319,10 +323,13 @@ function injectDialogStyle() {
 .lrc-footer { display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--border-color, #333); }
 .lrc-footer .lrc-spacer { flex: 1; }
 .lrc-remove-missing[hidden] { display: none; }
-.lrc-toast { position: absolute; left: 50%; bottom: 62px; transform: translate(-50%, 8px); max-width: 80%; background: rgba(30,30,30,.97); color: #fff; border: 1px solid var(--border-color, #555); border-radius: 8px; padding: 8px 12px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease; z-index: 10; }
+.lrc-toast { position: absolute; left: 50%; bottom: 62px; transform: translate(-50%, 8px); max-width: 90%; background: var(--comfy-menu-bg, #202020); color: var(--fg-color, #ddd); border: 1px solid var(--border-color, #555); border-radius: 8px; padding: 10px 14px; font-size: 13px; line-height: 1.4; opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease; z-index: 10; }
 .lrc-toast.show { opacity: 1; transform: translate(-50%, 0); }
-.lrc-confirm { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; align-items: center; gap: 10px; max-width: 80%; background: rgba(30,30,30,.98); border: 1px solid var(--border-color, #555); border-radius: 8px; padding: 10px 14px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.5); z-index: 11; }
-.lrc-confirm.open { display: flex; }
+.lrc-confirm { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; width: min(560px, 90%); max-width: 90%; background: var(--comfy-menu-bg, #202020); color: var(--fg-color, #ddd); border: 1px solid var(--border-color, #555); border-radius: 8px; padding: 16px 18px; font-size: 14px; line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,.5); z-index: 11; }
+.lrc-confirm.open { display: block; }
+.lrc-confirm .lrc-confirm-text { display: block; margin-bottom: 12px; }
+.lrc-confirm button { margin-right: 8px; }
+.lrc-confirm button:last-child { margin-right: 0; }
 .lrc-confirm .lrc-confirm-text { flex: 1; }
 .lrc-confirm .lrc-confirm-yes { background: #7a2b2b; border-color: #a04040; color: #fff; }
 .lrc-error { color: #e07a7a; padding: 0 16px 8px; min-height: 16px; }
@@ -490,9 +497,10 @@ function openEditor(options = {}) {
           <div class="lrc-types-head">Data types</div>
           <div class="lrc-type-list" aria-label="Data types"></div>
           <div class="lrc-add-type">
-            <select class="lrc-type-select"></select>
-            <button type="button" class="lrc-add-type-btn">Add</button>
-            <button type="button" class="lrc-copy-type-btn" title="Copy the current type's lists to the selected type">Copy to</button>
+            <div class="lrc-add-type-label">Add or copy a type</div>
+            <select class="lrc-type-select" aria-label="Data type to add or copy"></select>
+            <button type="button" class="lrc-add-type-btn" title="Add the selected data type">Add type</button>
+            <button type="button" class="lrc-copy-type-btn" title="Copy the current type's lists to the selected type">Copy lists</button>
           </div>
         </aside>
         <section class="lrc-editor">
@@ -546,6 +554,7 @@ function openEditor(options = {}) {
   const limitInput = $(".lrc-limit");
   const typeList = $(".lrc-type-list");
   const typeSelect = $(".lrc-type-select");
+  const addTypeBtn = $(".lrc-add-type-btn");
   const rowsEl = $(".lrc-rows");
   const searchInput = $(".lrc-node-search");
   const resultsEl = $(".lrc-results");
@@ -637,13 +646,25 @@ function openEditor(options = {}) {
   function renderTypeSelect() {
     const current = typeSelect.value;
     typeSelect.innerHTML = "";
-    for (const type of allSlotTypes()) {
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Choose a type…";
+    typeSelect.appendChild(placeholder);
+    const types = allSlotTypes();
+    for (const type of types) {
       const option = document.createElement("option");
       option.value = type;
       option.textContent = type;
       typeSelect.appendChild(option);
     }
-    if (current && allSlotTypes().includes(current)) typeSelect.value = current;
+    typeSelect.value = current && types.includes(current) ? current : "";
+    updateAddControls();
+  }
+
+  function updateAddControls() {
+    const hasType = !!typeSelect.value;
+    addTypeBtn.disabled = !hasType;
+    copyTypeBtn.disabled = !hasType;
   }
 
   function renderTypes() {
@@ -870,13 +891,16 @@ function openEditor(options = {}) {
     updateResultsAria();
   }
 
-  function setActiveResult(index, scroll = true) {
+  function setActiveResult(index, scroll = true, wrap = true) {
     if (!currentResults.length) {
       activeResult = -1;
       updateResultsAria();
       return;
     }
-    activeResult = (index + currentResults.length) % currentResults.length;
+    const count = currentResults.length;
+    activeResult = wrap
+      ? (index + count) % count
+      : Math.max(0, Math.min(count - 1, index));
     const items = resultsEl.querySelectorAll(".lrc-result");
     items.forEach((item, i) => {
       const active = i === activeResult;
@@ -958,13 +982,15 @@ function openEditor(options = {}) {
     });
   }
 
-  dialog.querySelector(".lrc-add-type-btn").addEventListener("click", () => {
+  addTypeBtn.addEventListener("click", () => {
     const type = typeSelect.value;
     if (!type) return;
     if (!draft[type]) draft[type] = { out: [], in: [] };
     currentType = type;
     renderAll();
   });
+
+  typeSelect.addEventListener("change", updateAddControls);
 
   copyTypeBtn.addEventListener("click", async () => {
     const target = typeSelect.value;
@@ -993,18 +1019,22 @@ function openEditor(options = {}) {
   searchInput.addEventListener("click", renderResults);
   searchInput.addEventListener("keydown", (event) => {
     const open = resultsEl.classList.contains("open");
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (["ArrowDown", "ArrowUp", "PageDown", "PageUp"].includes(event.key)) {
       event.preventDefault();
       if (!open) {
         renderResults();
         if (!currentResults.length) return;
-        setActiveResult(event.key === "ArrowUp" ? -1 : 0);
+        setActiveResult(event.key === "ArrowUp" || event.key === "PageUp" ? -1 : 0);
         return;
       }
       if (!currentResults.length) {
         renderResults();
         if (!currentResults.length) return;
         setActiveResult(0);
+        return;
+      }
+      if (event.key === "PageDown" || event.key === "PageUp") {
+        setActiveResult(activeResult + (event.key === "PageDown" ? 10 : -10), true, false);
         return;
       }
       setActiveResult(activeResult + (event.key === "ArrowDown" ? 1 : -1));
