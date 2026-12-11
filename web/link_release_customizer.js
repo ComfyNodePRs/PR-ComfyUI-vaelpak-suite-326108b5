@@ -255,6 +255,8 @@ function injectDialogStyle() {
 .lrc-result:hover, .lrc-result.active { background: var(--comfy-input-bg, #333); }
 .lrc-footer { display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--border-color, #333); }
 .lrc-footer .lrc-spacer { flex: 1; }
+.lrc-toast { position: absolute; left: 50%; bottom: 62px; transform: translate(-50%, 8px); max-width: 80%; background: rgba(30,30,30,.97); color: #fff; border: 1px solid var(--border-color, #555); border-radius: 8px; padding: 8px 12px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease; z-index: 10; }
+.lrc-toast.show { opacity: 1; transform: translate(-50%, 0); }
 .lrc-error { color: #e07a7a; padding: 0 16px 8px; min-height: 16px; }
 .lrc-edit-button { margin-left: 8px; }
 `;
@@ -458,6 +460,38 @@ function openEditor(options = {}) {
   const addRestBtn = $(".lrc-add-rest");
   const errorEl = $(".lrc-error");
 
+  let initialSnapshot = null;
+  let toastTimer = null;
+
+  const snapshot = () =>
+    JSON.stringify({
+      draft,
+      enabled: enabledInput.checked,
+      limit: limitInput.value,
+    });
+  const isDirty = () => initialSnapshot !== null && snapshot() !== initialSnapshot;
+
+  function showToast(message) {
+    let toast = dialog.querySelector(".lrc-toast");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.className = "lrc-toast";
+      dialog.appendChild(toast);
+    }
+    toast.textContent = message;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+  }
+
+  function requestClose() {
+    if (isDirty()) {
+      showToast("Unsaved changes — use Save to keep them or Cancel to discard.");
+      return;
+    }
+    dialog.close();
+  }
+
   const onDocPointerDown = (event) => {
     if (!dialog.isConnected) return;
     if (!dialog.querySelector(".lrc-add-node")?.contains(event.target)) {
@@ -635,10 +669,16 @@ function openEditor(options = {}) {
     resultsEl.classList.add("open");
   }
 
-  dialog.querySelector(".lrc-close").addEventListener("click", () => dialog.close());
+  dialog.querySelector(".lrc-close").addEventListener("click", requestClose);
   dialog.querySelector(".lrc-cancel").addEventListener("click", () => dialog.close());
   dialog.addEventListener("click", (event) => {
-    if (event.target === dialog) dialog.close();
+    if (event.target === dialog) requestClose();
+  });
+  dialog.addEventListener("cancel", (event) => {
+    if (isDirty()) {
+      event.preventDefault();
+      showToast("Unsaved changes — use Save to keep them or Cancel to discard.");
+    }
   });
   dialog.addEventListener("close", () => {
     document.removeEventListener("pointerdown", onDocPointerDown, true);
@@ -665,6 +705,7 @@ function openEditor(options = {}) {
 
   searchInput.addEventListener("input", renderResults);
   searchInput.addEventListener("focus", renderResults);
+  searchInput.addEventListener("click", renderResults);
 
   addRestBtn.addEventListener("click", () => {
     const list = currentList();
@@ -685,6 +726,7 @@ function openEditor(options = {}) {
     errorEl.textContent = "";
     applyAll();
     renderAll();
+    initialSnapshot = snapshot();
   });
 
   dialog.querySelector(".lrc-save").addEventListener("click", async () => {
@@ -722,6 +764,7 @@ function openEditor(options = {}) {
   renderAll();
   dialog.showModal();
   searchInput.focus();
+  initialSnapshot = snapshot();
 }
 
 // ── Context-menu entry ────────────────────────────────────────
@@ -736,9 +779,7 @@ function injectEditEntry(menu, type, direction) {
   let anchor = null;
 
   if (search) {
-    anchor = search.nextElementSibling?.classList.contains("separator")
-      ? search.nextElementSibling
-      : search;
+    anchor = search;
   } else {
     anchor = entries.filter((entry) => entry.classList.contains("separator")).pop() ?? entries.at(-1) ?? null;
   }

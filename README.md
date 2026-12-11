@@ -19,6 +19,7 @@ In the dialog:
 - Right: **From output** (nodes that accept this type) and **From input** (nodes that produce it).
 - Reorder with ▲/▼, remove with ×, add nodes with the search box. Only compatible node classes are offered; empty queries are ordered by usage frequency then name, and typed queries use fuzzy matching (score, then frequency, then name). Rows and results show the node title; the underlying class name is kept in the tooltip and in the saved config. **+ Remaining** restores the `"..."` entry after removing it.
 - **Save** applies immediately and writes your config; **Reset to defaults** deletes your saved config and restores the shipped lists.
+- Clicking outside the dialog, its close button, or pressing Escape with unsaved changes keeps the dialog open and shows a toast; use **Cancel** to discard or **Save** to keep them.
 - **Enabled** and **Max suggestions** are the same values as the native settings entries.
 
 Saved config lives at `user/default/link-release-customizer.json`. The shipped defaults remain in `web/link-release-config.json`.
