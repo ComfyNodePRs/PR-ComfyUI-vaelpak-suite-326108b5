@@ -1,15 +1,15 @@
 [project]
-name = "vaelpak-link-customizer"
+name = "vaelpak-suite"
 version = "1.0.0"
-description = "Customize the per-type node suggestions in ComfyUI's link-release context menu."
+description = "Vaelpak Suite: a collection of ComfyUI extensions, starting with Link Customizer."
 license = { file = "LICENSE.txt" }
 requires-python = ">=3.9"
 dependencies = []
 classifiers = ["Operating System :: OS Independent"]
 
 [project.urls]
-Repository = "https://github.com/Vaelek/vaelpak-link-customizer"
+Repository = "https://github.com/Vaelek/ComfyUI-vaelpak-suite"
 
 [tool.comfy]
-PublisherId = "Vaelek"
-DisplayName = "Link Customizer"
+PublisherId = "vaelek"
+DisplayName = "Vaelpak Suite"
