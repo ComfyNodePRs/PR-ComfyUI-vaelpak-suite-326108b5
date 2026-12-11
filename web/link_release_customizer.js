@@ -354,7 +354,7 @@ function compatibleNodes(type, direction, query) {
           label(a).localeCompare(label(b), undefined, { sensitivity: "base" }),
       )
       .slice(0, 60)
-      .map((row) => row.name);
+      .map((row) => ({ name: row.name, display: label(row) }));
   }
 
   return pool
@@ -375,7 +375,12 @@ function compatibleNodes(type, direction, query) {
         a.label.localeCompare(b.label, undefined, { sensitivity: "base" }),
     )
     .slice(0, 60)
-    .map((row) => row.name);
+    .map((row) => ({ name: row.name, display: row.label }));
+}
+
+function displayNameFor(name) {
+  if (name === "...") return "… remaining core suggestions";
+  return getNodeDefStore()?.nodeDefsByName?.[name]?.display_name ?? name;
 }
 
 function openEditor() {
@@ -543,7 +548,8 @@ function openEditor() {
       row.className = "lrc-row";
       const label = document.createElement("span");
       label.className = "lrc-name" + (name === "..." ? " lrc-rest" : "");
-      label.textContent = name === "..." ? "… remaining core suggestions" : name;
+      label.textContent = displayNameFor(name);
+      label.title = name === "..." ? "" : name;
       row.appendChild(label);
 
       const up = document.createElement("button");
@@ -605,13 +611,14 @@ function openEditor() {
       resultsEl.classList.remove("open");
       return;
     }
-    for (const name of names) {
+    for (const row of names) {
       const item = document.createElement("div");
       item.className = "lrc-result";
-      item.textContent = name;
+      item.textContent = row.display;
+      item.title = row.name;
       item.addEventListener("mousedown", (event) => {
         event.preventDefault();
-        addNode(name);
+        addNode(row.name);
         searchInput.value = "";
         resultsEl.classList.remove("open");
       });
