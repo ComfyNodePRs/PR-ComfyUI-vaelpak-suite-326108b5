@@ -1,14 +1,20 @@
 import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
 
 const LOG = "[LinkReleaseCustomizer]";
 const CONFIG_URL = new URL("./link-release-config.json", import.meta.url);
 const FALLBACK_CONFIG_URL = "/extensions/comfyui-link-release-customizer/link-release-config.json";
+const USER_FILE = "link-release-customizer.json";
 const OUT = "slot_types_default_out";
 const IN = "slot_types_default_in";
-const warned = new Set();
+const SETTING_ENABLED = "LinkReleaseCustomizer.Enabled";
+const SETTING_LIMIT = "LinkReleaseCustomizer.Limit";
+const DEFAULT_LIMIT = 8;
 
-let config = null;
+let defaults = null;
+let userTypes = null;
 let canvasClass = null;
+let originalSetDefaults = null;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -24,27 +30,83 @@ async function waitFor(predicate, timeout = 15000) {
   return null;
 }
 
-async function loadConfig() {
-  for (const url of [CONFIG_URL, FALLBACK_CONFIG_URL]) {
-    try {
-      const response = await fetch(url, { cache: "no-store" });
-      if (response.ok) return await response.json();
-    } catch (error) {
-      // try the next location
-    }
+async function loadJson(url) {
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (response.ok) return await response.json();
+  } catch (error) {
+    // try the next location
   }
-  console.warn(`${LOG} could not load link-release-config.json; keeping core menus`);
   return null;
 }
 
-function nodeRegistry() {
-  return window.LiteGraph?.registered_node_types ?? app.nodeTypes ?? null;
+async function loadDefaults() {
+  return (await loadJson(CONFIG_URL)) ?? (await loadJson(FALLBACK_CONFIG_URL));
 }
 
-function warnUnknown(name) {
-  if (warned.has(name)) return;
-  warned.add(name);
-  console.warn(`${LOG} unknown node class in config, skipping: ${name}`);
+async function loadUserTypes() {
+  try {
+    const response = await api.getUserData(USER_FILE);
+    if (response.status === 200) {
+      const data = await response.json();
+      if (data && typeof data.types === "object") return data.types;
+    }
+  } catch (error) {
+    console.warn(`${LOG} could not read ${USER_FILE}`, error);
+  }
+  return null;
+}
+
+async function saveUserTypes(types) {
+  await api.storeUserData(USER_FILE, JSON.stringify({ types }), {
+    stringify: false,
+    overwrite: true,
+  });
+}
+
+async function clearUserTypes() {
+  try {
+    await api.deleteUserData(USER_FILE);
+  } catch (error) {
+    console.warn(`${LOG} could not delete ${USER_FILE}`, error);
+  }
+}
+
+function getSetting(id, fallback) {
+  try {
+    const value = app.extensionManager?.setting?.get?.(id);
+    if (value !== undefined) return value;
+  } catch (error) {
+    // fall through
+  }
+  const legacy = app.ui?.settings?.getSettingValue?.(id);
+  return legacy === undefined ? fallback : legacy;
+}
+
+async function setSetting(id, value) {
+  try {
+    if (app.extensionManager?.setting?.set) {
+      await app.extensionManager.setting.set(id, value);
+      return;
+    }
+  } catch (error) {
+    console.warn(`${LOG} could not set ${id}`, error);
+  }
+  app.ui?.settings?.setSettingValue?.(id, value);
+}
+
+function nodeRegistry() {
+  return window.LiteGraph?.registered_node_types ?? null;
+}
+
+function effectiveTypes() {
+  return userTypes ?? defaults?.types ?? {};
+}
+
+function clampLimit(value) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return DEFAULT_LIMIT;
+  return Math.min(50, Math.max(1, Math.round(parsed)));
 }
 
 function buildList(current, spec, exclude, registry, limit) {
@@ -56,38 +118,56 @@ function buildList(current, spec, exclude, registry, limit) {
   for (const name of custom) {
     if (typeof name !== "string" || !name) continue;
     if (exclude.includes(name) || result.includes(name)) continue;
-    if (registry && name !== "Reroute" && registry[name] === undefined) {
-      warnUnknown(name);
-      continue;
-    }
+    if (registry && name !== "Reroute" && registry[name] === undefined) continue;
     result.push(name);
   }
-  if (remainder.length) {
-    const room = limit > 0 ? Math.max(0, limit - result.length) : remainder.length;
-    for (const name of remainder.slice(0, room)) {
-      if (exclude.includes(name) || result.includes(name)) continue;
-      if (registry && name !== "Reroute" && registry[name] === undefined) {
-        warnUnknown(name);
-        continue;
-      }
-      result.push(name);
-    }
+  const room = limit > 0 ? Math.max(0, limit - result.length) : remainder.length;
+  for (const name of remainder.slice(0, room)) {
+    if (typeof name !== "string" || !name) continue;
+    if (exclude.includes(name) || result.includes(name)) continue;
+    if (registry && name !== "Reroute" && registry[name] === undefined) continue;
+    result.push(name);
   }
   return result;
 }
 
-function applyAll() {
-  if (!config?.enabled || !canvasClass) return 0;
+function resetTables(limit) {
+  if (!canvasClass) return;
   const ext = window.comfyAPI?.slotDefaults?.slotDefaultsExtension;
-  if (!ext) return 0;
+  if (!ext) return;
+  for (const [extKey, canvasKey] of [
+    [OUT, OUT],
+    [IN, IN],
+  ]) {
+    const source = ext[extKey] ?? {};
+    const canvas = (canvasClass[canvasKey] ??= {});
+    const lite = window.LiteGraph ? (window.LiteGraph[canvasKey] ??= {}) : null;
+    for (const type of Object.keys(canvas)) {
+      if (!(type in source)) delete canvas[type];
+    }
+    for (const type of Object.keys(source)) {
+      const list = Array.isArray(source[type]) ? source[type].slice(0, limit) : source[type];
+      canvas[type] = list;
+      if (lite) lite[type] = Array.isArray(list) ? list.slice() : list;
+    }
+  }
+}
+
+function applyAll() {
+  const ext = window.comfyAPI?.slotDefaults?.slotDefaultsExtension;
+  if (!ext || !canvasClass || !defaults) return 0;
+
+  const enabled = getSetting(SETTING_ENABLED, true);
+  const limit = clampLimit(getSetting(SETTING_LIMIT, defaults.limit ?? DEFAULT_LIMIT));
+
+  resetTables(limit);
+  if (!enabled) return 0;
 
   const registry = nodeRegistry();
   let applied = 0;
 
-  for (const [type, entry] of Object.entries(config.types ?? {})) {
-    const directions = Array.isArray(entry)
-      ? { out: entry, in: entry }
-      : entry;
+  for (const [type, entry] of Object.entries(effectiveTypes())) {
+    const directions = Array.isArray(entry) ? { out: entry, in: entry } : entry;
     const exclude = (!Array.isArray(entry) && entry.exclude) || [];
 
     for (const [direction, extKey, canvasKey] of [
@@ -97,20 +177,11 @@ function applyAll() {
       const spec = directions[direction];
       if (!Array.isArray(spec)) continue;
 
-      const extTable = (ext[extKey] ??= {});
-      const canvasTable = (canvasClass[canvasKey] ??= {});
-      const liteTable = window.LiteGraph
-        ? (window.LiteGraph[canvasKey] ??= {})
-        : null;
-      const current = Array.isArray(extTable[type])
-        ? extTable[type]
-        : (canvasTable[type] ?? liteTable?.[type] ?? []);
-      const limit = (Array.isArray(entry) ? undefined : entry.limit) ?? config.limit ?? 5;
+      const current = ext[extKey]?.[type] ?? canvasClass[canvasKey]?.[type] ?? [];
       const next = buildList(current, spec, exclude, registry, limit);
 
-      extTable[type] = next;
-      canvasTable[type] = next.slice();
-      if (liteTable) liteTable[type] = next.slice();
+      (canvasClass[canvasKey] ??= {})[type] = next.slice();
+      if (window.LiteGraph) (window.LiteGraph[canvasKey] ??= {})[type] = next.slice();
       applied += 1;
     }
   }
@@ -121,22 +192,481 @@ function applyAll() {
 function wrapSetDefaults() {
   const ext = window.comfyAPI?.slotDefaults?.slotDefaultsExtension;
   if (!ext || ext.__linkReleaseCustomizerWrapped) return;
-  const original = ext.setDefaults.bind(ext);
+  originalSetDefaults = ext.setDefaults.bind(ext);
   ext.setDefaults = (limit) => {
-    original(limit);
+    originalSetDefaults(limit);
     applyAll();
   };
   ext.__linkReleaseCustomizerWrapped = true;
 }
 
-app.registerExtension({
-  name: "LinkReleaseCustomizer",
-  async setup() {
-    config = await loadConfig();
-    if (!config?.enabled) {
-      console.info(`${LOG} disabled by config`);
+// ── Editor dialog ──────────────────────────────────────────────
+
+let dialogStyleInjected = false;
+
+function injectDialogStyle() {
+  if (dialogStyleInjected) return;
+  dialogStyleInjected = true;
+  const style = document.createElement("style");
+  style.textContent = `
+.lrc-dialog {
+  width: min(960px, 92vw); height: min(700px, 88vh); padding: 0;
+  border: 1px solid var(--border-color, #444);
+  border-radius: 10px; background: var(--comfy-menu-bg, #202020);
+  color: var(--fg-color, #ddd); overflow: hidden;
+}
+.lrc-dialog::backdrop { background: rgba(0,0,0,.55); }
+.lrc-wrap { display: flex; flex-direction: column; height: 100%; font: 13px system-ui, sans-serif; }
+.lrc-header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border-color, #333); }
+.lrc-header h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.lrc-header .lrc-close { margin-left: auto; }
+.lrc-globals { display: flex; gap: 24px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border-color, #333); }
+.lrc-globals label { display: flex; align-items: center; gap: 8px; }
+.lrc-body { flex: 1; display: flex; min-height: 0; }
+.lrc-types { width: 220px; border-right: 1px solid var(--border-color, #333); display: flex; flex-direction: column; min-height: 0; }
+.lrc-types-head { padding: 10px 12px; font-weight: 600; opacity: .8; }
+.lrc-type-list { flex: 1; overflow: auto; padding: 0 8px 8px; }
+.lrc-type { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; margin: 2px 0; border-radius: 6px; border: 1px solid transparent; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.lrc-type.active { background: var(--comfy-input-bg, #2c2c2c); border-color: var(--border-color, #555); }
+.lrc-type .lrc-remove-type { margin-left: auto; opacity: .5; }
+.lrc-type .lrc-remove-type:hover { opacity: 1; }
+.lrc-add-type { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--border-color, #333); }
+.lrc-add-type select { flex: 1; min-width: 0; }
+.lrc-editor { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.lrc-tabs { display: flex; gap: 6px; padding: 10px 12px 0; }
+.lrc-tab { padding: 6px 10px; border-radius: 6px 6px 0 0; border: 1px solid var(--border-color, #333); border-bottom: none; background: transparent; color: inherit; cursor: pointer; }
+.lrc-tab.active { background: var(--comfy-input-bg, #2c2c2c); }
+.lrc-rows { flex: 1; overflow: auto; padding: 10px 12px; border-top: 1px solid var(--border-color, #333); }
+.lrc-row { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 6px; }
+.lrc-row:nth-child(odd) { background: rgba(255,255,255,.03); }
+.lrc-row .lrc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lrc-row .lrc-rest { opacity: .6; font-style: italic; }
+.lrc-row button { padding: 1px 6px; }
+.lrc-add-node { border-top: 1px solid var(--border-color, #333); padding: 10px 12px; position: relative; }
+.lrc-add-node input { width: 100%; box-sizing: border-box; }
+.lrc-results { position: absolute; left: 12px; right: 12px; bottom: 48px; max-height: 220px; overflow: auto; background: var(--comfy-menu-bg, #202020); border: 1px solid var(--border-color, #444); border-radius: 6px; display: none; z-index: 5; }
+.lrc-results.open { display: block; }
+.lrc-result { padding: 5px 8px; cursor: pointer; }
+.lrc-result:hover, .lrc-result.active { background: var(--comfy-input-bg, #333); }
+.lrc-footer { display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--border-color, #333); }
+.lrc-footer .lrc-spacer { flex: 1; }
+.lrc-error { color: #e07a7a; padding: 0 16px 8px; min-height: 16px; }
+.lrc-edit-button { margin-left: 8px; }
+`;
+  document.head.appendChild(style);
+}
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function getNodeDefStore() {
+  try {
+    const root = document.querySelector("#app") || document.body;
+    const pinia = root.__vue_app__?.config?.globalProperties?.$pinia;
+    return pinia?._s?.get("nodeDef") ?? null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function compatibleNodes(type, direction, query) {
+  const store = getNodeDefStore();
+  const service = store?.nodeSearchService;
+  if (service) {
+    try {
+      const filter = direction === "out" ? service.inputTypeFilter : service.outputTypeFilter;
+      const rows = service.searchNode(query, [{ filterDef: filter, value: type }], { limit: 60 });
+      return rows.map((row) => row.name);
+    } catch (error) {
+      // fall through
+    }
+  }
+  const registry = nodeRegistry();
+  if (!registry) return [];
+  const needle = query.toLowerCase();
+  return Object.keys(registry)
+    .filter((name) => name.toLowerCase().includes(needle))
+    .slice(0, 60);
+}
+
+function openEditor() {
+  if (!defaults) {
+    console.warn(`${LOG} defaults are still loading`);
+    return;
+  }
+  injectDialogStyle();
+
+  let draft = clone(userTypes ?? defaults.types ?? {});
+  let currentType = Object.keys(draft)[0] ?? "IMAGE";
+  if (!draft[currentType]) draft[currentType] = { out: [], in: [] };
+  let currentDir = "out";
+
+  const dialog = document.createElement("dialog");
+  dialog.className = "lrc-dialog";
+  dialog.innerHTML = `
+    <div class="lrc-wrap">
+      <header class="lrc-header">
+        <h2>Link Release Customizer</h2>
+        <button type="button" class="lrc-close">Close</button>
+      </header>
+      <div class="lrc-globals">
+        <label><input type="checkbox" class="lrc-enabled"> Enabled</label>
+        <label>Max suggestions <input type="number" class="lrc-limit" min="1" max="50" step="1"></label>
+      </div>
+      <div class="lrc-body">
+        <aside class="lrc-types">
+          <div class="lrc-types-head">Data types</div>
+          <div class="lrc-type-list"></div>
+          <div class="lrc-add-type">
+            <select class="lrc-type-select"></select>
+            <button type="button" class="lrc-add-type-btn">Add</button>
+          </div>
+        </aside>
+        <section class="lrc-editor">
+          <div class="lrc-tabs">
+            <button type="button" class="lrc-tab" data-dir="out">From output</button>
+            <button type="button" class="lrc-tab" data-dir="in">From input</button>
+          </div>
+          <div class="lrc-rows"></div>
+          <div class="lrc-add-node">
+            <input type="text" class="lrc-node-search" placeholder="Search compatible nodes…">
+            <div class="lrc-results"></div>
+          </div>
+        </section>
+      </div>
+      <div class="lrc-error"></div>
+      <footer class="lrc-footer">
+        <button type="button" class="lrc-reset">Reset to defaults</button>
+        <span class="lrc-spacer"></span>
+        <button type="button" class="lrc-cancel">Cancel</button>
+        <button type="button" class="lrc-save">Save</button>
+      </footer>
+    </div>`;
+
+  document.body.appendChild(dialog);
+
+  const $ = (selector) => dialog.querySelector(selector);
+  const enabledInput = $(".lrc-enabled");
+  const limitInput = $(".lrc-limit");
+  const typeList = $(".lrc-type-list");
+  const typeSelect = $(".lrc-type-select");
+  const rowsEl = $(".lrc-rows");
+  const searchInput = $(".lrc-node-search");
+  const resultsEl = $(".lrc-results");
+  const errorEl = $(".lrc-error");
+
+  enabledInput.checked = getSetting(SETTING_ENABLED, true);
+  limitInput.value = String(clampLimit(getSetting(SETTING_LIMIT, defaults.limit ?? DEFAULT_LIMIT)));
+
+  function allSlotTypes() {
+    const types = new Set(Object.keys(draft));
+    for (const key of [OUT, IN]) {
+      for (const type of Object.keys(window.LiteGraph?.[key] ?? {})) types.add(type);
+    }
+    return [...types].filter((type) => type !== "_event_").sort();
+  }
+
+  function renderTypeSelect() {
+    const current = typeSelect.value;
+    typeSelect.innerHTML = "";
+    for (const type of allSlotTypes()) {
+      const option = document.createElement("option");
+      option.value = type;
+      option.textContent = type;
+      typeSelect.appendChild(option);
+    }
+    if (current && allSlotTypes().includes(current)) typeSelect.value = current;
+  }
+
+  function renderTypes() {
+    typeList.innerHTML = "";
+    for (const type of Object.keys(draft).sort()) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "lrc-type" + (type === currentType ? " active" : "");
+      const label = document.createElement("span");
+      label.textContent = type;
+      row.appendChild(label);
+
+      const remove = document.createElement("span");
+      remove.className = "lrc-remove-type";
+      remove.textContent = "×";
+      remove.title = `Remove ${type}`;
+      remove.addEventListener("click", (event) => {
+        event.stopPropagation();
+        delete draft[type];
+        if (currentType === type) {
+          currentType = Object.keys(draft)[0] ?? "IMAGE";
+          if (!draft[currentType]) draft[currentType] = { out: [], in: [] };
+        }
+        renderAll();
+      });
+      row.appendChild(remove);
+
+      row.addEventListener("click", () => {
+        currentType = type;
+        renderAll();
+      });
+      typeList.appendChild(row);
+    }
+  }
+
+  function currentList() {
+    let entry = draft[currentType];
+    if (Array.isArray(entry)) {
+      entry = draft[currentType] = { out: entry.slice(), in: entry.slice() };
+    }
+    if (!entry) entry = draft[currentType] = { out: [], in: [] };
+    if (!Array.isArray(entry[currentDir])) entry[currentDir] = [];
+    return entry[currentDir];
+  }
+
+  function move(index, delta) {
+    const list = currentList();
+    const target = index + delta;
+    if (target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    renderRows();
+  }
+
+  function renderRows() {
+    rowsEl.innerHTML = "";
+    const list = currentList();
+    if (list.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "lrc-rest";
+      empty.textContent = "No entries. Add nodes with the search below.";
+      rowsEl.appendChild(empty);
       return;
     }
+    list.forEach((name, index) => {
+      const row = document.createElement("div");
+      row.className = "lrc-row";
+      const label = document.createElement("span");
+      label.className = "lrc-name" + (name === "..." ? " lrc-rest" : "");
+      label.textContent = name === "..." ? "… remaining core suggestions" : name;
+      row.appendChild(label);
+
+      const up = document.createElement("button");
+      up.type = "button";
+      up.textContent = "▲";
+      up.disabled = index === 0;
+      up.addEventListener("click", () => move(index, -1));
+      row.appendChild(up);
+
+      const down = document.createElement("button");
+      down.type = "button";
+      down.textContent = "▼";
+      down.disabled = index === list.length - 1;
+      down.addEventListener("click", () => move(index, 1));
+      row.appendChild(down);
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.addEventListener("click", () => {
+        list.splice(index, 1);
+        renderRows();
+      });
+      row.appendChild(remove);
+
+      rowsEl.appendChild(row);
+    });
+  }
+
+  function renderTabs() {
+    for (const tab of dialog.querySelectorAll(".lrc-tab")) {
+      tab.classList.toggle("active", tab.dataset.dir === currentDir);
+    }
+  }
+
+  function renderAll() {
+    renderTypeSelect();
+    renderTypes();
+    renderTabs();
+    renderRows();
+    resultsEl.classList.remove("open");
+  }
+
+  function addNode(name) {
+    if (!name) return;
+    const list = currentList();
+    if (list.includes(name)) return;
+    const rest = list.indexOf("...");
+    if (rest >= 0) list.splice(rest, 0, name);
+    else list.push(name);
+    renderRows();
+  }
+
+  function renderResults() {
+    const query = searchInput.value.trim();
+    const names = compatibleNodes(currentType, currentDir, query);
+    resultsEl.innerHTML = "";
+    if (!names.length) {
+      resultsEl.classList.remove("open");
+      return;
+    }
+    for (const name of names) {
+      const item = document.createElement("div");
+      item.className = "lrc-result";
+      item.textContent = name;
+      item.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        addNode(name);
+        searchInput.value = "";
+        resultsEl.classList.remove("open");
+      });
+      resultsEl.appendChild(item);
+    }
+    resultsEl.classList.add("open");
+  }
+
+  dialog.querySelector(".lrc-close").addEventListener("click", () => dialog.close());
+  dialog.querySelector(".lrc-cancel").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener("close", () => dialog.remove());
+
+  for (const tab of dialog.querySelectorAll(".lrc-tab")) {
+    tab.addEventListener("click", () => {
+      currentDir = tab.dataset.dir;
+      searchInput.value = "";
+      resultsEl.classList.remove("open");
+      renderTabs();
+      renderRows();
+    });
+  }
+
+  dialog.querySelector(".lrc-add-type-btn").addEventListener("click", () => {
+    const type = typeSelect.value;
+    if (!type) return;
+    if (!draft[type]) draft[type] = { out: [], in: [] };
+    currentType = type;
+    renderAll();
+  });
+
+  searchInput.addEventListener("input", renderResults);
+  searchInput.addEventListener("focus", renderResults);
+  searchInput.addEventListener("blur", () => setTimeout(() => resultsEl.classList.remove("open"), 120));
+
+  dialog.querySelector(".lrc-reset").addEventListener("click", async () => {
+    await clearUserTypes();
+    userTypes = null;
+    draft = clone(defaults.types ?? {});
+    currentType = Object.keys(draft)[0] ?? "IMAGE";
+    if (!draft[currentType]) draft[currentType] = { out: [], in: [] };
+    await setSetting(SETTING_ENABLED, true);
+    await setSetting(SETTING_LIMIT, defaults.limit ?? DEFAULT_LIMIT);
+    enabledInput.checked = true;
+    limitInput.value = String(defaults.limit ?? DEFAULT_LIMIT);
+    errorEl.textContent = "";
+    applyAll();
+    renderAll();
+  });
+
+  dialog.querySelector(".lrc-save").addEventListener("click", async () => {
+    const registry = nodeRegistry();
+    const cleaned = {};
+    for (const [type, entry] of Object.entries(draft)) {
+      const directions = Array.isArray(entry) ? { out: entry, in: entry } : entry;
+      const out = {};
+      for (const direction of ["out", "in"]) {
+        const list = directions[direction];
+        if (!Array.isArray(list)) continue;
+        out[direction] = list.filter(
+          (name) => typeof name === "string" && name && (name === "..." || !registry || registry[name] !== undefined),
+        );
+      }
+      if (Object.keys(out).length) cleaned[type] = out;
+    }
+
+    try {
+      errorEl.textContent = "";
+      await setSetting(SETTING_ENABLED, enabledInput.checked);
+      await setSetting(SETTING_LIMIT, clampLimit(limitInput.value));
+      await saveUserTypes(cleaned);
+      userTypes = cleaned;
+      applyAll();
+      console.info(`${LOG} saved ${Object.keys(cleaned).length} type(s)`);
+      dialog.close();
+    } catch (error) {
+      errorEl.textContent = `Save failed: ${error?.message ?? error}`;
+      console.error(`${LOG} save failed`, error);
+    }
+  });
+
+  renderAll();
+  dialog.showModal();
+  searchInput.focus();
+}
+
+// ── Settings panel button + command ───────────────────────────
+
+function injectSettingsButton() {
+  let scheduled = false;
+  const addButton = () => {
+    scheduled = false;
+    const row = document.querySelector(`[data-setting-id="${SETTING_ENABLED}"]`);
+    if (!row || row.querySelector(".lrc-edit-button")) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "lrc-edit-button comfyui-button";
+    button.textContent = "Edit node lists…";
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openEditor();
+    });
+    row.appendChild(button);
+  };
+  const schedule = () => {
+    if (scheduled) return;
+    scheduled = true;
+    setTimeout(addButton, 50);
+  };
+  addButton();
+  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+}
+
+app.registerExtension({
+  name: "LinkReleaseCustomizer",
+  settings: [
+    {
+      id: SETTING_ENABLED,
+      name: "Enable customized link release lists",
+      type: "boolean",
+      defaultValue: true,
+      category: ["Link Release Customizer", "General", "Enabled"],
+      tooltip: "Apply the per-type lists from the editor to the link-release context menu.",
+      onChange: () => applyAll(),
+    },
+    {
+      id: SETTING_LIMIT,
+      name: "Maximum suggestions per type",
+      type: "number",
+      defaultValue: DEFAULT_LIMIT,
+      attrs: { min: 1, max: 50, step: 1 },
+      category: ["Link Release Customizer", "General", "Limit"],
+      tooltip: "How many entries a customized type shows, including its custom entries.",
+      onChange: () => applyAll(),
+    },
+  ],
+  commands: [
+    {
+      id: "LinkReleaseCustomizer.Edit",
+      label: "Link Release Customizer: Edit node lists",
+      function: () => openEditor(),
+    },
+  ],
+  async setup() {
+    defaults = await loadDefaults();
+    if (!defaults) {
+      console.warn(`${LOG} could not load defaults; keeping core menus`);
+      return;
+    }
+    userTypes = await loadUserTypes();
 
     canvasClass = await waitFor(() => app.canvas?.constructor ?? window.LGraphCanvas ?? null);
     const ext = await waitFor(() => window.comfyAPI?.slotDefaults?.slotDefaultsExtension ?? null);
@@ -147,11 +677,17 @@ app.registerExtension({
 
     wrapSetDefaults();
     const applied = applyAll();
+    injectSettingsButton();
     console.info(
-      `${LOG} applied ${applied} type list(s) from ${Object.keys(config.types ?? {}).join(", ")}`,
+      `${LOG} applied ${applied} type list(s); edit from Settings › Link Release Customizer`,
     );
 
-    // Debug handle for console checks.
-    window.__linkReleaseCustomizer = { applyAll, config };
+    window.__linkReleaseCustomizer = {
+      applyAll,
+      openEditor,
+      get types() {
+        return effectiveTypes();
+      },
+    };
   },
 });

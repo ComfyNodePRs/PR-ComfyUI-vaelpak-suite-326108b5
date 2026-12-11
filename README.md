@@ -7,15 +7,28 @@ Customizes the bottom section of ComfyUI's **link-release context menu** (drag f
 
 ## Install
 
-Already dropped into `custom_nodes/comfyui-link-release-customizer`. **Restart ComfyUI**, then reload the browser tab.
+Drop the folder into `custom_nodes/`, restart ComfyUI once, then reload the browser tab.
 
-## Configure
+## Edit the lists
 
-Edit `web/link-release-config.json` and refresh the browser tab (config is fetched with `no-store`).
+Open **Settings → Link Release Customizer** and click **Edit node lists…**, or run the command **“Link Release Customizer: Edit node lists”** from the command palette.
+
+In the dialog:
+
+- Left: data types. Use **Add** to create a new type; **×** removes one.
+- Right: **From output** (nodes that accept this type) and **From input** (nodes that produce it).
+- Reorder with ▲/▼, remove with ×, add nodes with the search box. Only compatible node classes are offered.
+- **Save** applies immediately and writes your config; **Reset to defaults** deletes your saved config and restores the shipped lists.
+- **Enabled** and **Max suggestions** are the same values as the native settings entries.
+
+Saved config lives at `user/default/link-release-customizer.json`. The shipped defaults remain in `web/link-release-config.json`.
+
+## Config file (manual editing still works)
+
+`web/link-release-config.json` is the default; `user/default/link-release-customizer.json` overrides it once you save from the dialog.
 
 ```json
 {
-  "enabled": true,
   "types": {
     "IMAGE": {
       "out": ["PreviewImage", "SaveImage", "ImageScale", "..."],
@@ -25,25 +38,22 @@ Edit `web/link-release-config.json` and refresh the browser tab (config is fetch
 }
 ```
 
-- `out` is used when dragging **from an output** pin (nodes that accept this type).
-- `in` is used when dragging **from an input** pin (nodes that produce this type).
-- `"..."` appends the remaining core suggestions in their current order. Omit it to replace the list entirely.
-- `limit` caps how many entries a type shows, custom ones included (default 5, top-level or per type). Set `0` for no cap.
+- `out` is used when dragging **from an output** pin.
+- `in` is used when dragging **from an input** pin.
+- `"..."` appends the remaining core suggestions in their current order. Omit it to replace the list.
 - `exclude` is an optional per-type array of class names to drop.
-- A bare array is shorthand for the same list in both directions: `"IMAGE": ["PreviewImage", "..."]`.
+- A bare array is shorthand for the same list in both directions.
 - Unknown class names are skipped with a console warning.
+- `limit` (top level or per type) caps how many entries show; the Settings value is the default.
 
-`Comfy.NodeSuggestions.number` still limits types you do not configure; configured types use the full list.
+## Native settings
 
-## Verify
-
-1. Restart ComfyUI, reload the tab.
-2. Console should show `[LinkReleaseCustomizer] applied N type list(s) ...`.
-3. Drag from a `VAEDecode` IMAGE output onto empty canvas: menu order should be `PreviewImage`, `SaveImage`, `ImageScale`, `ImageInvert`, then the remaining core entries.
-4. Console handle: `window.__linkReleaseCustomizer.config`.
+- **Enabled** — apply or bypass the customization.
+- **Maximum suggestions per type** — cap, 1–50.
 
 ## Limits
 
 - Menu entries are node **class names**, as in core.
 - The search-box implementation of link release (`Comfy.LinkRelease.Action = search box`, or Shift-release) is not customized.
-- If a future frontend version changes how slot defaults are exposed, the extension logs a warning and leaves the core menu untouched.
+- The “Edit node lists…” button is injected next to the `Enabled` setting via `data-setting-id`; if a future frontend changes that markup, use the command instead.
+- If the frontend changes how slot defaults are exposed, the extension logs a warning and leaves the core menu untouched.
