@@ -8,6 +8,7 @@ const OUT = "slot_types_default_out";
 const IN = "slot_types_default_in";
 const SETTING_ENABLED = "LinkReleaseCustomizer.Enabled";
 const SETTING_LIMIT = "LinkReleaseCustomizer.Limit";
+const SETTING_SORT = "LinkReleaseCustomizer.SortAZ";
 const DEFAULT_LIMIT = 8;
 
 let defaults = null;
@@ -264,6 +265,11 @@ function injectDialogStyle() {
 .lrc-node-search:hover { border-color: #7aa7ff; }
 .lrc-node-search:focus { outline: none; border-color: #8ab4ff; box-shadow: 0 0 0 2px rgba(91, 141, 239, .28); }
 .lrc-add-rest { white-space: nowrap; }
+.lrc-sort { display: flex; border: 1px solid var(--border-color, #444); border-radius: 6px; overflow: hidden; }
+.lrc-sort button { padding: 4px 8px; border: 0; border-radius: 0; background: transparent; color: inherit; font-size: 12px; cursor: pointer; }
+.lrc-sort button + button { border-left: 1px solid var(--border-color, #444); }
+.lrc-sort button:hover { background: rgba(91, 141, 239, .12); }
+.lrc-sort button.active { background: rgba(91, 141, 239, .24); color: #d5e3ff; }
 .lrc-results { position: absolute; left: 12px; right: 12px; bottom: 48px; max-height: 220px; overflow: auto; background: var(--comfy-menu-bg, #202020); border: 1px solid var(--border-color, #444); border-radius: 6px; display: none; z-index: 5; }
 .lrc-results.open { display: block; }
 .lrc-result { padding: 5px 8px; cursor: pointer; }
@@ -356,10 +362,13 @@ function compatiblePool(type, direction) {
   return pool;
 }
 
-function compatibleNodes(type, direction, query) {
+function compatibleNodes(type, direction, query, sortAZ = false) {
   const pool = compatiblePool(type, direction);
   const frequency = getNodeFrequencyStore();
   const label = (row) => String(row.display_name ?? row.name ?? "");
+  const byLabel = (a, b) =>
+    label(a).localeCompare(label(b), undefined, { sensitivity: "base" }) ||
+    String(a.name).localeCompare(String(b.name), undefined, { sensitivity: "base" });
   const freq = (row) => {
     try {
       return Number(frequency?.getNodeFrequency?.(row)) || 0;
@@ -370,15 +379,10 @@ function compatibleNodes(type, direction, query) {
   const q = query.trim().toLowerCase();
 
   if (!q) {
-    return pool
-      .slice()
-      .sort(
-        (a, b) =>
-          freq(b) - freq(a) ||
-          label(a).localeCompare(label(b), undefined, { sensitivity: "base" }),
-      )
-      .slice(0, 60)
-      .map((row) => ({ name: row.name, display: label(row) }));
+    const rows = pool.slice();
+    if (sortAZ) rows.sort(byLabel);
+    else rows.sort((a, b) => freq(b) - freq(a) || byLabel(a, b));
+    return rows.slice(0, 60).map((row) => ({ name: row.name, display: label(row) }));
   }
 
   return pool
@@ -392,11 +396,13 @@ function compatibleNodes(type, direction, query) {
       ),
     }))
     .filter((row) => row.score > 0)
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        b.frequency - a.frequency ||
-        a.label.localeCompare(b.label, undefined, { sensitivity: "base" }),
+    .sort((a, b) =>
+      sortAZ
+        ? a.label.localeCompare(b.label, undefined, { sensitivity: "base" }) ||
+          a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+        : b.score - a.score ||
+          b.frequency - a.frequency ||
+          a.label.localeCompare(b.label, undefined, { sensitivity: "base" }),
     )
     .slice(0, 60)
     .map((row) => ({ name: row.name, display: row.label }));
@@ -418,6 +424,7 @@ function openEditor(options = {}) {
   let currentType = options.type || Object.keys(draft)[0] || "IMAGE";
   if (!draft[currentType]) draft[currentType] = { out: [], in: [] };
   let currentDir = options.direction === "in" ? "in" : "out";
+  let sortAZ = getSetting(SETTING_SORT, false) === true;
 
   const dialog = document.createElement("dialog");
   dialog.className = "lrc-dialog";
@@ -449,6 +456,10 @@ function openEditor(options = {}) {
           <div class="lrc-add-node">
             <div class="lrc-add-row">
               <input type="text" class="lrc-node-search" placeholder="Search compatible nodes…">
+              <div class="lrc-sort" role="group" aria-label="Sort search results">
+                <button type="button" data-sort="usage" title="Sort by usage and match score">Usage</button>
+                <button type="button" data-sort="az" title="Sort alphabetically">A–Z</button>
+              </div>
               <button type="button" class="lrc-add-rest" title="Append the remaining core suggestions">+ Remaining</button>
             </div>
             <div class="lrc-results"></div>
@@ -683,10 +694,17 @@ function openEditor(options = {}) {
     }
   }
 
+  function renderSort() {
+    for (const button of dialog.querySelectorAll(".lrc-sort button")) {
+      button.classList.toggle("active", (button.dataset.sort === "az") === sortAZ);
+    }
+  }
+
   function renderAll() {
     renderTypeSelect();
     renderTypes();
     renderTabs();
+    renderSort();
     renderRows();
     resultsEl.classList.remove("open");
   }
@@ -719,7 +737,7 @@ function openEditor(options = {}) {
 
   function renderResults() {
     const query = searchInput.value.trim();
-    const names = compatibleNodes(currentType, currentDir, query);
+    const names = compatibleNodes(currentType, currentDir, query, sortAZ);
     resultsEl.innerHTML = "";
     if (!names.length) {
       resultsEl.classList.remove("open");
@@ -782,6 +800,16 @@ function openEditor(options = {}) {
   searchInput.addEventListener("focus", renderResults);
   searchInput.addEventListener("click", renderResults);
 
+  for (const button of dialog.querySelectorAll(".lrc-sort button")) {
+    button.addEventListener("click", () => {
+      sortAZ = button.dataset.sort === "az";
+      renderSort();
+      setSetting(SETTING_SORT, sortAZ);
+      renderResults();
+      searchInput.focus();
+    });
+  }
+
   addRestBtn.addEventListener("click", () => {
     const list = currentList();
     if (!list.includes("...")) list.push("...");
@@ -801,6 +829,8 @@ function openEditor(options = {}) {
     if (!draft[currentType]) draft[currentType] = { out: [], in: [] };
     await setSetting(SETTING_ENABLED, true);
     await setSetting(SETTING_LIMIT, defaults.limit ?? DEFAULT_LIMIT);
+    await setSetting(SETTING_SORT, false);
+    sortAZ = false;
     enabledInput.checked = true;
     limitInput.value = String(defaults.limit ?? DEFAULT_LIMIT);
     errorEl.textContent = "";
@@ -957,6 +987,14 @@ app.registerExtension({
       category: ["Vaelpak", "Link Customizer", "Limit"],
       tooltip: "How many entries a customized type shows, including its custom entries.",
       onChange: () => applyAll(),
+    },
+    {
+      id: SETTING_SORT,
+      name: "Sort search results A–Z",
+      type: "boolean",
+      defaultValue: false,
+      category: ["Vaelpak", "Link Customizer", "Sort search results A–Z"],
+      tooltip: "Sort editor search results alphabetically instead of by usage and fuzzy score.",
     },
   ],
   commands: [

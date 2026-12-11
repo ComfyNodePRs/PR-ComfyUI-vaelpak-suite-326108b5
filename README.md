@@ -17,6 +17,7 @@ The editor has two directions: **From output** lists nodes that accept the selec
 ![Link Customizer editor](docs/images/editor.jpg)
 
 - Use the search box to add nodes, the arrows to reorder, and × to remove.
+- Use **Usage** or **A–Z** next to the search box to change how results are sorted.
 - **+ Remaining** restores the default suggestions after you remove them.
 - **Reset all** restores every type; each type also has its own reset button.
 - **Enabled** turns the customized lists on or off, and **Max suggestions** sets how many entries a type shows.
