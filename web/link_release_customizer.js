@@ -264,9 +264,13 @@ function clone(value) {
 
 function getNodeDefStore() {
   try {
-    const root = document.querySelector("#app") || document.body;
-    const pinia = root.__vue_app__?.config?.globalProperties?.$pinia;
-    return pinia?._s?.get("nodeDef") ?? null;
+    for (const selector of ["#vue-app", "#app", ".vue-app"]) {
+      const root = document.querySelector(selector);
+      const pinia = root?.__vue_app__?.config?.globalProperties?.$pinia;
+      const store = pinia?._s?.get("nodeDef");
+      if (store) return store;
+    }
+    return null;
   } catch (error) {
     return null;
   }
@@ -316,12 +320,6 @@ function compatiblePool(type, direction) {
     } catch (error) {
       pool = [];
     }
-  }
-  if (!pool.length) {
-    const registry = nodeRegistry();
-    pool = registry
-      ? Object.keys(registry).map((name) => ({ name, display_name: name }))
-      : [];
   }
   poolCache.set(key, pool);
   return pool;
