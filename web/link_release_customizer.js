@@ -230,9 +230,12 @@ function injectDialogStyle() {
 .lrc-types-head { padding: 10px 12px; font-weight: 600; opacity: .8; }
 .lrc-type-list { flex: 1; overflow: auto; padding: 0 8px 8px; }
 .lrc-type { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; margin: 2px 0; border-radius: 6px; border: 1px solid transparent; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.lrc-type > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lrc-type.active { background: var(--comfy-input-bg, #2c2c2c); border-color: var(--border-color, #555); }
 .lrc-type .lrc-remove-type { margin-left: auto; opacity: .5; }
 .lrc-type .lrc-remove-type:hover { opacity: 1; }
+.lrc-type .lrc-reset-type { opacity: .5; }
+.lrc-type .lrc-reset-type:hover { opacity: 1; }
 .lrc-add-type { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--border-color, #333); }
 .lrc-add-type select { flex: 1; min-width: 0; }
 .lrc-editor { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -257,6 +260,10 @@ function injectDialogStyle() {
 .lrc-footer .lrc-spacer { flex: 1; }
 .lrc-toast { position: absolute; left: 50%; bottom: 62px; transform: translate(-50%, 8px); max-width: 80%; background: rgba(30,30,30,.97); color: #fff; border: 1px solid var(--border-color, #555); border-radius: 8px; padding: 8px 12px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease; z-index: 10; }
 .lrc-toast.show { opacity: 1; transform: translate(-50%, 0); }
+.lrc-confirm { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; align-items: center; gap: 10px; max-width: 80%; background: rgba(30,30,30,.98); border: 1px solid var(--border-color, #555); border-radius: 8px; padding: 10px 14px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.5); z-index: 11; }
+.lrc-confirm.open { display: flex; }
+.lrc-confirm .lrc-confirm-text { flex: 1; }
+.lrc-confirm .lrc-confirm-yes { background: #7a2b2b; border-color: #a04040; color: #fff; }
 .lrc-error { color: #e07a7a; padding: 0 16px 8px; min-height: 16px; }
 .lrc-edit-button { margin-left: 8px; }
 `;
@@ -438,11 +445,16 @@ function openEditor(options = {}) {
       </div>
       <div class="lrc-error"></div>
       <footer class="lrc-footer">
-        <button type="button" class="lrc-reset">Reset to defaults</button>
+        <button type="button" class="lrc-reset">Reset all</button>
         <span class="lrc-spacer"></span>
         <button type="button" class="lrc-cancel">Cancel</button>
         <button type="button" class="lrc-save">Save</button>
       </footer>
+      <div class="lrc-confirm">
+        <span class="lrc-confirm-text"></span>
+        <button type="button" class="lrc-confirm-yes">Reset</button>
+        <button type="button" class="lrc-confirm-no">Cancel</button>
+      </div>
     </div>`;
 
   const settingsRow = document.querySelector(`[data-setting-id="${SETTING_ENABLED}"]`);
@@ -459,9 +471,11 @@ function openEditor(options = {}) {
   const resultsEl = $(".lrc-results");
   const addRestBtn = $(".lrc-add-rest");
   const errorEl = $(".lrc-error");
+  const confirmBox = $(".lrc-confirm");
 
   let initialSnapshot = null;
   let toastTimer = null;
+  let confirmResolve = null;
 
   const snapshot = () =>
     JSON.stringify({
@@ -482,6 +496,26 @@ function openEditor(options = {}) {
     toast.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+  }
+
+  function settleConfirm(value) {
+    if (!confirmResolve) return;
+    const resolve = confirmResolve;
+    confirmResolve = null;
+    confirmBox.classList.remove("open");
+    resolve(value);
+  }
+
+  function confirmAction(message, label = "Reset") {
+    settleConfirm(false);
+    confirmBox.querySelector(".lrc-confirm-text").textContent = message;
+    confirmBox.querySelector(".lrc-confirm-yes").textContent = label;
+    confirmBox.classList.add("open");
+    dialog.querySelector(".lrc-toast")?.classList.remove("show");
+    clearTimeout(toastTimer);
+    return new Promise((resolve) => {
+      confirmResolve = resolve;
+    });
   }
 
   function requestClose() {
@@ -532,6 +566,16 @@ function openEditor(options = {}) {
       const label = document.createElement("span");
       label.textContent = type;
       row.appendChild(label);
+
+      const resetTypeBtn = document.createElement("span");
+      resetTypeBtn.className = "lrc-reset-type";
+      resetTypeBtn.textContent = "↺";
+      resetTypeBtn.title = `Reset ${type} to defaults`;
+      resetTypeBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        resetType(type);
+      });
+      row.appendChild(resetTypeBtn);
 
       const remove = document.createElement("span");
       remove.className = "lrc-remove-type";
@@ -635,6 +679,22 @@ function openEditor(options = {}) {
     resultsEl.classList.remove("open");
   }
 
+  async function resetType(type) {
+    const ok = await confirmAction(
+      `Reset ${type} to the shipped defaults? Save to keep the change.`,
+      "Reset type",
+    );
+    if (!ok) return;
+    const shipped = defaults.types?.[type];
+    const entry = Array.isArray(shipped) ? { out: shipped, in: shipped } : shipped;
+    draft[type] = entry
+      ? { out: [...(entry.out ?? [])], in: [...(entry.in ?? [])] }
+      : { out: ["..."], in: ["..."] };
+    currentType = type;
+    errorEl.textContent = "";
+    renderAll();
+  }
+
   function addNode(name) {
     if (!name) return;
     const list = currentList();
@@ -671,6 +731,8 @@ function openEditor(options = {}) {
 
   dialog.querySelector(".lrc-close").addEventListener("click", requestClose);
   dialog.querySelector(".lrc-cancel").addEventListener("click", () => dialog.close());
+  confirmBox.querySelector(".lrc-confirm-yes").addEventListener("click", () => settleConfirm(true));
+  confirmBox.querySelector(".lrc-confirm-no").addEventListener("click", () => settleConfirm(false));
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog) requestClose();
   });
@@ -681,6 +743,7 @@ function openEditor(options = {}) {
     }
   });
   dialog.addEventListener("close", () => {
+    settleConfirm(false);
     document.removeEventListener("pointerdown", onDocPointerDown, true);
     dialog.remove();
   });
@@ -714,6 +777,11 @@ function openEditor(options = {}) {
   });
 
   dialog.querySelector(".lrc-reset").addEventListener("click", async () => {
+    const ok = await confirmAction(
+      "Reset every type, list and setting to the shipped defaults? Your saved configuration will be deleted.",
+      "Reset all",
+    );
+    if (!ok) return;
     await clearUserTypes();
     userTypes = null;
     draft = clone(defaults.types ?? {});

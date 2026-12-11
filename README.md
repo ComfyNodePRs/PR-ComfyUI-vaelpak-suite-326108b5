@@ -15,10 +15,10 @@ Open **Settings → Link Release Customizer** and click **Edit node lists…**, 
 
 In the dialog:
 
-- Left: data types. Use **Add** to create a new type; **×** removes one.
+- Left: data types. Use **Add** to create a new type; **×** removes one. **↺** resets just that type to the shipped defaults.
 - Right: **From output** (nodes that accept this type) and **From input** (nodes that produce it).
 - Reorder with ▲/▼, remove with ×, add nodes with the search box. Only compatible node classes are offered; empty queries are ordered by usage frequency then name, and typed queries use fuzzy matching (score, then frequency, then name). Rows and results show the node title; the underlying class name is kept in the tooltip and in the saved config. **+ Remaining** restores the `"..."` entry after removing it.
-- **Save** applies immediately and writes your config; **Reset to defaults** deletes your saved config and restores the shipped lists.
+- **Save** applies immediately and writes your config. **Reset all** deletes your saved config and restores every type and setting to the shipped defaults; both it and **↺** ask for confirmation first.
 - Clicking outside the dialog, its close button, or pressing Escape with unsaved changes keeps the dialog open and shows a toast; use **Cancel** to discard or **Save** to keep them.
 - **Enabled** and **Max suggestions** are the same values as the native settings entries.
 
