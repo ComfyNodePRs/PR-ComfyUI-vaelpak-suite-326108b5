@@ -1,17 +1,6 @@
 # Vaelpak Suite
 
-A growing set of ComfyUI extensions by Vaelek. The first is **Link Customizer**, which changes the node suggestions in the link-release menu.
-
-## Install
-
-Clone the repository into your ComfyUI `custom_nodes` folder:
-
-```bash
-cd path/to/ComfyUI/custom_nodes
-git clone https://github.com/Vaelek/ComfyUI-vaelpak-suite.git
-```
-
-Restart ComfyUI and reload the browser tab. Vaelpak Suite can also be installed from ComfyUI Manager.
+A suite of ComfyUI extensions that improve my quality of life. 
 
 ## Link Customizer
 
@@ -33,6 +22,15 @@ The editor has two directions: **From output** lists nodes that accept the selec
 - **Enabled** turns the customized lists on or off, and **Max suggestions** sets how many entries a type shows.
 
 Your lists are stored in `user/default/link-release-customizer.json`. Copy that file to back them up or move them to another install.
+
+## Install
+
+Either install from Manager or clone the repository into your ComfyUI `custom_nodes` folder:
+
+```bash
+cd path/to/ComfyUI/custom_nodes
+git clone https://github.com/Vaelek/ComfyUI-vaelpak-suite.git
+```
 
 ## Notes
 
