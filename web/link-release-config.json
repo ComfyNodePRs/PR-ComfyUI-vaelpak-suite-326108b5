@@ -1,0 +1,30 @@
+{
+  "enabled": true,
+  "limit": 8,
+  "types": {
+    "IMAGE": {
+      "out": ["PreviewImage", "SaveImage", "ImageScale", "ImageInvert", "..."],
+      "in": ["LoadImage", "VAEDecode", "EmptyImage", "..."]
+    },
+    "MODEL": {
+      "out": ["KSampler", "KSamplerAdvanced", "BasicGuider", "..."],
+      "in": ["CheckpointLoaderSimple", "UNETLoader", "..."]
+    },
+    "LATENT": {
+      "out": ["VAEDecode", "LatentUpscale", "..."],
+      "in": ["EmptyLatentImage", "EmptySD3LatentImage", "EmptyFlux2LatentImage", "..."]
+    },
+    "CLIP": {
+      "out": ["CLIPTextEncode", "..."],
+      "in": ["CLIPLoader", "DualCLIPLoader", "CheckpointLoaderSimple", "..."]
+    },
+    "VAE": {
+      "out": ["VAEDecode", "VAEEncode", "..."],
+      "in": ["VAELoader", "CheckpointLoaderSimple", "..."]
+    },
+    "CONDITIONING": {
+      "out": ["KSampler", "BasicGuider", "CFGGuider", "..."],
+      "in": ["CLIPTextEncode", "FluxGuidance", "ConditioningZeroOut", "..."]
+    }
+  }
+}
