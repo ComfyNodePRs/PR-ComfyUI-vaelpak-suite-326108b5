@@ -99,6 +99,22 @@ function nodeRegistry() {
   return window.LiteGraph?.registered_node_types ?? null;
 }
 
+function pinSentinel(list) {
+  if (!Array.isArray(list)) return list;
+  const index = list.indexOf("...");
+  if (index >= 0 && index !== list.length - 1) {
+    list.splice(index, 1);
+    list.push("...");
+  }
+  return list;
+}
+
+function isKnownNode(name, registry = nodeRegistry()) {
+  if (name === "...") return true;
+  if (!registry) return true;
+  return name === "Reroute" || registry[name] !== undefined;
+}
+
 function effectiveTypes() {
   return userTypes ?? defaults?.types ?? {};
 }
@@ -109,7 +125,7 @@ function clampLimit(value) {
   return Math.min(50, Math.max(1, Math.round(parsed)));
 }
 
-function buildList(current, spec, exclude, registry, limit) {
+function buildList(current, spec, registry, limit) {
   const effective = spec.length ? spec : ["..."];
   const custom = effective.filter((name) => name !== "...");
   const remainder = effective.includes("...")
@@ -118,14 +134,14 @@ function buildList(current, spec, exclude, registry, limit) {
   const result = [];
   for (const name of custom) {
     if (typeof name !== "string" || !name) continue;
-    if (exclude.includes(name) || result.includes(name)) continue;
+    if (result.includes(name)) continue;
     if (registry && name !== "Reroute" && registry[name] === undefined) continue;
     result.push(name);
   }
   const room = limit > 0 ? Math.max(0, limit - result.length) : remainder.length;
   for (const name of remainder.slice(0, room)) {
     if (typeof name !== "string" || !name) continue;
-    if (exclude.includes(name) || result.includes(name)) continue;
+    if (result.includes(name)) continue;
     if (registry && name !== "Reroute" && registry[name] === undefined) continue;
     result.push(name);
   }
@@ -169,7 +185,6 @@ function applyAll() {
 
   for (const [type, entry] of Object.entries(effectiveTypes())) {
     const directions = Array.isArray(entry) ? { out: entry, in: entry } : entry;
-    const exclude = (!Array.isArray(entry) && entry.exclude) || [];
 
     for (const [direction, extKey, canvasKey] of [
       ["out", OUT, OUT],
@@ -179,7 +194,7 @@ function applyAll() {
       if (!Array.isArray(spec)) continue;
 
       const current = ext[extKey]?.[type] ?? canvasClass[canvasKey]?.[type] ?? [];
-      const next = buildList(current, spec, exclude, registry, limit);
+      const next = buildList(current, spec, registry, limit);
 
       (canvasClass[canvasKey] ??= {})[type] = next.slice();
       if (window.LiteGraph) (window.LiteGraph[canvasKey] ??= {})[type] = next.slice();
@@ -230,12 +245,12 @@ function injectDialogStyle() {
 .lrc-types-head { padding: 10px 12px; font-weight: 600; opacity: .8; }
 .lrc-type-list { flex: 1; overflow: auto; padding: 0 8px 8px; }
 .lrc-type { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; margin: 2px 0; border-radius: 6px; border: 1px solid transparent; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.lrc-type:focus-visible { outline: 2px solid #5b8def; outline-offset: 1px; }
 .lrc-type > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lrc-type.active { background: var(--comfy-input-bg, #2c2c2c); border-color: var(--border-color, #555); }
-.lrc-type .lrc-remove-type { margin-left: auto; opacity: .5; }
-.lrc-type .lrc-remove-type:hover { opacity: 1; }
-.lrc-type .lrc-reset-type { opacity: .5; }
-.lrc-type .lrc-reset-type:hover { opacity: 1; }
+.lrc-type .lrc-remove-type { margin-left: auto; }
+.lrc-type .lrc-reset-type, .lrc-type .lrc-remove-type { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; opacity: .5; }
+.lrc-type .lrc-reset-type:hover, .lrc-type .lrc-remove-type:hover { opacity: 1; }
 .lrc-add-type { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--border-color, #333); }
 .lrc-add-type select { flex: 1; min-width: 0; }
 .lrc-editor { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -247,8 +262,13 @@ function injectDialogStyle() {
 .lrc-row:nth-child(odd) { background: rgba(255,255,255,.03); }
 .lrc-row .lrc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lrc-row .lrc-rest { opacity: .6; font-style: italic; }
+.lrc-row .lrc-missing { color: color-mix(in srgb, currentColor 45%, #d18b2c 55%); }
 .lrc-row button { padding: 1px 6px; }
 .lrc-add-node { border-top: 1px solid var(--border-color, #333); padding: 10px 12px; position: relative; }
+.lrc-warning { display: none; align-items: center; gap: 8px; margin-bottom: 8px; padding: 8px 10px; border: 1px solid rgba(209, 139, 44, .55); border-radius: 6px; background: rgba(209, 139, 44, .12); font-size: 12px; }
+.lrc-warning.open { display: flex; }
+.lrc-warning span { flex: 1; }
+.lrc-warning button { padding: 2px 8px; }
 .lrc-add-row { display: flex; gap: 6px; }
 .lrc-add-row input { flex: 1; min-width: 0; box-sizing: border-box; }
 .lrc-node-search {
@@ -269,13 +289,14 @@ function injectDialogStyle() {
 .lrc-sort button { padding: 4px 8px; border: 0; border-radius: 0; background: transparent; color: inherit; font-size: 12px; cursor: pointer; }
 .lrc-sort button + button { border-left: 1px solid var(--border-color, #444); }
 .lrc-sort button:hover { background: rgba(91, 141, 239, .12); }
-.lrc-sort button.active { background: rgba(91, 141, 239, .24); color: #d5e3ff; }
+.lrc-sort button.active { background: rgba(91, 141, 239, .24); color: inherit; font-weight: 600; }
 .lrc-results { position: absolute; left: 12px; right: 12px; bottom: 48px; max-height: 220px; overflow: auto; background: var(--comfy-menu-bg, #202020); border: 1px solid var(--border-color, #444); border-radius: 6px; display: none; z-index: 5; }
 .lrc-results.open { display: block; }
 .lrc-result { padding: 5px 8px; cursor: pointer; }
 .lrc-result:hover, .lrc-result.active { background: var(--comfy-input-bg, #333); }
 .lrc-footer { display: flex; gap: 8px; align-items: center; padding: 10px 16px; border-top: 1px solid var(--border-color, #333); }
 .lrc-footer .lrc-spacer { flex: 1; }
+.lrc-remove-missing[hidden] { display: none; }
 .lrc-toast { position: absolute; left: 50%; bottom: 62px; transform: translate(-50%, 8px); max-width: 80%; background: rgba(30,30,30,.97); color: #fff; border: 1px solid var(--border-color, #555); border-radius: 8px; padding: 8px 12px; font-size: 12px; opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease; z-index: 10; }
 .lrc-toast.show { opacity: 1; transform: translate(-50%, 0); }
 .lrc-confirm { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; align-items: center; gap: 10px; max-width: 80%; background: rgba(30,30,30,.98); border: 1px solid var(--border-color, #555); border-radius: 8px; padding: 10px 14px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.5); z-index: 11; }
@@ -354,6 +375,8 @@ function compatiblePool(type, direction) {
     try {
       const filter = direction === "out" ? service.inputTypeFilter : service.outputTypeFilter;
       pool = service.searchNode("", [{ filterDef: filter, value: type }], { limit: 5000 });
+      const registry = nodeRegistry();
+      if (registry) pool = pool.filter((row) => isKnownNode(row.name, registry));
     } catch (error) {
       pool = [];
     }
@@ -419,6 +442,7 @@ function openEditor(options = {}) {
     return;
   }
   injectDialogStyle();
+  poolCache.clear();
 
   let draft = clone(userTypes ?? defaults.types ?? {});
   let currentType = options.type || Object.keys(draft)[0] || "IMAGE";
@@ -428,6 +452,7 @@ function openEditor(options = {}) {
 
   const dialog = document.createElement("dialog");
   dialog.className = "lrc-dialog";
+  dialog.setAttribute("aria-label", "Link Customizer");
   dialog.innerHTML = `
     <div class="lrc-wrap">
       <header class="lrc-header">
@@ -441,7 +466,7 @@ function openEditor(options = {}) {
       <div class="lrc-body">
         <aside class="lrc-types">
           <div class="lrc-types-head">Data types</div>
-          <div class="lrc-type-list"></div>
+          <div class="lrc-type-list" aria-label="Data types"></div>
           <div class="lrc-add-type">
             <select class="lrc-type-select"></select>
             <button type="button" class="lrc-add-type-btn">Add</button>
@@ -454,11 +479,16 @@ function openEditor(options = {}) {
           </div>
           <div class="lrc-rows"></div>
           <div class="lrc-add-node">
+            <div class="lrc-warning" role="status">
+              <span>Couldn't read ComfyUI's node list.</span>
+              <button type="button" class="lrc-warning-retry">Retry</button>
+              <button type="button" class="lrc-warning-reload">Reload</button>
+            </div>
             <div class="lrc-add-row">
-              <input type="text" class="lrc-node-search" placeholder="Search compatible nodes…">
+              <input type="text" class="lrc-node-search" aria-label="Search compatible nodes" placeholder="Search compatible nodes…">
               <div class="lrc-sort" role="group" aria-label="Sort search results">
-                <button type="button" data-sort="usage" title="Sort by usage and match score">Usage</button>
-                <button type="button" data-sort="az" title="Sort alphabetically">A–Z</button>
+                <button type="button" data-sort="usage" aria-pressed="true" title="Sort by usage and match score">Usage</button>
+                <button type="button" data-sort="az" aria-pressed="false" title="Sort alphabetically">A–Z</button>
               </div>
               <button type="button" class="lrc-add-rest" title="Append the remaining core suggestions">+ Remaining</button>
             </div>
@@ -469,6 +499,7 @@ function openEditor(options = {}) {
       <div class="lrc-error"></div>
       <footer class="lrc-footer">
         <button type="button" class="lrc-reset">Reset all</button>
+        <button type="button" class="lrc-remove-missing" hidden>Remove missing</button>
         <span class="lrc-spacer"></span>
         <button type="button" class="lrc-cancel">Cancel</button>
         <button type="button" class="lrc-save">Save</button>
@@ -495,6 +526,8 @@ function openEditor(options = {}) {
   const addRestBtn = $(".lrc-add-rest");
   const errorEl = $(".lrc-error");
   const confirmBox = $(".lrc-confirm");
+  const warningEl = $(".lrc-warning");
+  const removeMissingBtn = $(".lrc-remove-missing");
 
   let initialSnapshot = null;
   let toastTimer = null;
@@ -559,6 +592,7 @@ function openEditor(options = {}) {
 
   enabledInput.checked = getSetting(SETTING_ENABLED, true);
   limitInput.value = String(clampLimit(getSetting(SETTING_LIMIT, defaults.limit ?? DEFAULT_LIMIT)));
+  setNodeWarning(!nodeSearchReady());
 
   function allSlotTypes() {
     const types = new Set(Object.keys(draft));
@@ -583,27 +617,33 @@ function openEditor(options = {}) {
   function renderTypes() {
     typeList.innerHTML = "";
     for (const type of Object.keys(draft).sort()) {
-      const row = document.createElement("button");
-      row.type = "button";
+      const row = document.createElement("div");
       row.className = "lrc-type" + (type === currentType ? " active" : "");
+      row.setAttribute("role", "button");
+      row.tabIndex = 0;
+      row.setAttribute("aria-label", type);
       const label = document.createElement("span");
       label.textContent = type;
       row.appendChild(label);
 
-      const resetTypeBtn = document.createElement("span");
+      const resetTypeBtn = document.createElement("button");
+      resetTypeBtn.type = "button";
       resetTypeBtn.className = "lrc-reset-type";
       resetTypeBtn.textContent = "↺";
       resetTypeBtn.title = `Reset ${type} to defaults`;
+      resetTypeBtn.setAttribute("aria-label", resetTypeBtn.title);
       resetTypeBtn.addEventListener("click", (event) => {
         event.stopPropagation();
         resetType(type);
       });
       row.appendChild(resetTypeBtn);
 
-      const remove = document.createElement("span");
+      const remove = document.createElement("button");
+      remove.type = "button";
       remove.className = "lrc-remove-type";
       remove.textContent = "×";
       remove.title = `Remove ${type}`;
+      remove.setAttribute("aria-label", remove.title);
       remove.addEventListener("click", (event) => {
         event.stopPropagation();
         delete draft[type];
@@ -619,6 +659,14 @@ function openEditor(options = {}) {
         currentType = type;
         renderAll();
       });
+      row.addEventListener("keydown", (event) => {
+        if (event.target !== row) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          currentType = type;
+          renderAll();
+        }
+      });
       typeList.appendChild(row);
     }
   }
@@ -630,21 +678,31 @@ function openEditor(options = {}) {
     }
     if (!entry) entry = draft[currentType] = { out: [], in: [] };
     if (!Array.isArray(entry[currentDir])) entry[currentDir] = [];
-    return entry[currentDir];
+    return pinSentinel(entry[currentDir]);
   }
 
   function move(index, delta) {
     const list = currentList();
+    if (list[index] === "...") return;
     const target = index + delta;
-    if (target < 0 || target >= list.length) return;
+    const lastMovable = list.includes("...") ? list.length - 2 : list.length - 1;
+    if (target < 0 || target > lastMovable) return;
     [list[index], list[target]] = [list[target], list[index]];
     renderRows();
   }
 
   function renderRows() {
     rowsEl.innerHTML = "";
+    const registry = nodeRegistry();
     const list = currentList();
+    const isMissing = (name) => name !== "..." && !isKnownNode(name, registry);
+    const missingCount = list.filter(isMissing).length;
+
     addRestBtn.disabled = list.includes("...");
+    removeMissingBtn.hidden = missingCount === 0;
+    removeMissingBtn.textContent = missingCount > 1 ? `Remove missing (${missingCount})` : "Remove missing";
+    removeMissingBtn.title = missingCount ? `Remove ${missingCount} missing node${missingCount === 1 ? "" : "s"} from this list` : "";
+
     if (list.length === 0) {
       const empty = document.createElement("div");
       empty.className = "lrc-rest";
@@ -652,32 +710,47 @@ function openEditor(options = {}) {
       rowsEl.appendChild(empty);
       return;
     }
+
     list.forEach((name, index) => {
+      const isSentinel = name === "...";
+      const missing = isMissing(name);
+      const labelText = isSentinel ? "… remaining core suggestions" : displayNameFor(name);
       const row = document.createElement("div");
-      row.className = "lrc-row";
+      row.className = "lrc-row" + (isSentinel ? " lrc-row-sentinel" : "");
       const label = document.createElement("span");
-      label.className = "lrc-name" + (name === "..." ? " lrc-rest" : "");
-      label.textContent = displayNameFor(name);
-      label.title = name === "..." ? "" : name;
+      label.className =
+        "lrc-name" +
+        (isSentinel ? " lrc-rest" : "") +
+        (missing ? " lrc-missing" : "");
+      label.textContent = missing ? `⚠ ${labelText}` : labelText;
+      label.title = isSentinel ? "" : missing ? `${name} — node class not installed` : name;
       row.appendChild(label);
 
-      const up = document.createElement("button");
-      up.type = "button";
-      up.textContent = "▲";
-      up.disabled = index === 0;
-      up.addEventListener("click", () => move(index, -1));
-      row.appendChild(up);
+      if (!isSentinel) {
+        const up = document.createElement("button");
+        up.type = "button";
+        up.textContent = "▲";
+        up.disabled = index === 0;
+        up.title = `Move ${labelText} up`;
+        up.setAttribute("aria-label", up.title);
+        up.addEventListener("click", () => move(index, -1));
+        row.appendChild(up);
 
-      const down = document.createElement("button");
-      down.type = "button";
-      down.textContent = "▼";
-      down.disabled = index === list.length - 1;
-      down.addEventListener("click", () => move(index, 1));
-      row.appendChild(down);
+        const down = document.createElement("button");
+        down.type = "button";
+        down.textContent = "▼";
+        down.disabled = index === list.length - 1 || list[index + 1] === "...";
+        down.title = `Move ${labelText} down`;
+        down.setAttribute("aria-label", down.title);
+        down.addEventListener("click", () => move(index, 1));
+        row.appendChild(down);
+      }
 
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "×";
+      remove.title = isSentinel ? "Hide remaining core suggestions" : `Remove ${labelText}`;
+      remove.setAttribute("aria-label", remove.title);
       remove.addEventListener("click", () => {
         list.splice(index, 1);
         renderRows();
@@ -696,8 +769,18 @@ function openEditor(options = {}) {
 
   function renderSort() {
     for (const button of dialog.querySelectorAll(".lrc-sort button")) {
-      button.classList.toggle("active", (button.dataset.sort === "az") === sortAZ);
+      const active = (button.dataset.sort === "az") === sortAZ;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
     }
+  }
+
+  function nodeSearchReady() {
+    return !!getNodeDefStore()?.nodeSearchService;
+  }
+
+  function setNodeWarning(show) {
+    warningEl.classList.toggle("open", show);
   }
 
   function renderAll() {
@@ -736,6 +819,12 @@ function openEditor(options = {}) {
   }
 
   function renderResults() {
+    if (!nodeSearchReady()) {
+      setNodeWarning(true);
+      resultsEl.classList.remove("open");
+      return;
+    }
+    setNodeWarning(false);
     const query = searchInput.value.trim();
     const names = compatibleNodes(currentType, currentDir, query, sortAZ);
     resultsEl.innerHTML = "";
@@ -800,6 +889,25 @@ function openEditor(options = {}) {
   searchInput.addEventListener("focus", renderResults);
   searchInput.addEventListener("click", renderResults);
 
+  dialog.querySelector(".lrc-warning-retry").addEventListener("click", () => {
+    poolCache.clear();
+    const ready = nodeSearchReady();
+    setNodeWarning(!ready);
+    if (ready) {
+      renderResults();
+      searchInput.focus();
+    }
+  });
+  dialog.querySelector(".lrc-warning-reload").addEventListener("click", () => location.reload());
+
+  removeMissingBtn.addEventListener("click", () => {
+    const list = currentList();
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      if (list[i] !== "..." && !isKnownNode(list[i])) list.splice(i, 1);
+    }
+    renderRows();
+  });
+
   for (const button of dialog.querySelectorAll(".lrc-sort button")) {
     button.addEventListener("click", () => {
       sortAZ = button.dataset.sort === "az";
@@ -840,7 +948,6 @@ function openEditor(options = {}) {
   });
 
   dialog.querySelector(".lrc-save").addEventListener("click", async () => {
-    const registry = nodeRegistry();
     const cleaned = {};
     for (const [type, entry] of Object.entries(draft)) {
       const directions = Array.isArray(entry) ? { out: entry, in: entry } : entry;
@@ -848,10 +955,9 @@ function openEditor(options = {}) {
       for (const direction of ["out", "in"]) {
         const list = directions[direction];
         if (!Array.isArray(list)) continue;
-        const filtered = list.filter(
-          (name) => typeof name === "string" && name && (name === "..." || !registry || registry[name] !== undefined),
-        );
-        out[direction] = filtered.length ? filtered : ["..."];
+        const kept = list.filter((name) => typeof name === "string" && name);
+        pinSentinel(kept);
+        out[direction] = kept.length ? kept : ["..."];
       }
       if (Object.keys(out).length) cleaned[type] = out;
     }
@@ -942,14 +1048,16 @@ function wrapConnectionMenu() {
 
 function injectSettingsButton() {
   let scheduled = false;
+  const rowSelector = `[data-setting-id="${SETTING_ENABLED}"]`;
   const addButton = () => {
     scheduled = false;
-    const row = document.querySelector(`[data-setting-id="${SETTING_ENABLED}"]`);
+    const row = document.querySelector(rowSelector);
     if (!row || row.querySelector(".lrc-edit-button")) return;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "lrc-edit-button comfyui-button";
     button.textContent = "Edit node lists…";
+    button.setAttribute("aria-label", "Edit Link Customizer node lists");
     button.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -963,7 +1071,17 @@ function injectSettingsButton() {
     setTimeout(addButton, 50);
   };
   addButton();
-  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+  const observer = new MutationObserver((records) => {
+    const addedRow = records.some((record) =>
+      Array.from(record.addedNodes).some(
+        (node) =>
+          node.nodeType === Node.ELEMENT_NODE &&
+          (node.matches?.(rowSelector) || node.querySelector?.(rowSelector)),
+      ),
+    );
+    if (addedRow) schedule();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
 }
 
 app.registerExtension({

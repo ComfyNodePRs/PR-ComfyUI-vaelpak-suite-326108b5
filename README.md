@@ -18,9 +18,10 @@ The editor has two directions: **From output** lists nodes that accept the selec
 
 - Use the search box to add nodes, the arrows to reorder, and × to remove.
 - Use **Usage** or **A–Z** next to the search box to change how results are sorted.
-- **+ Remaining** restores the default suggestions after you remove them.
+- **+ Remaining** restores the default suggestions after you remove them; the remaining-defaults entry always stays at the bottom.
 - **Reset all** restores every type; each type also has its own reset button.
 - **Enabled** turns the customized lists on or off, and **Max suggestions** sets how many entries a type shows.
+- If a node class is missing, its row is marked with **⚠** and kept when you save; reinstall the pack to restore it. Use **Remove missing** to clean it up.
 
 Your lists are stored in `user/default/link-release-customizer.json`. Copy that file to back them up or move them to another install.
 
