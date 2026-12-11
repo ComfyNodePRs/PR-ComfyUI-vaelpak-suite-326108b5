@@ -41,7 +41,7 @@ git clone https://github.com/Vaelek/ComfyUI-vaelpak-suite.git
 
 ## Notes
 
-- If a future ComfyUI frontend changes how slot defaults are exposed, Link Customizer leaves the core menu untouched.
+- If a future ComfyUI frontend changes how slot defaults are exposed, Link Customizer logs a warning to the console and leaves the core menu untouched.
 
 ## License
 
