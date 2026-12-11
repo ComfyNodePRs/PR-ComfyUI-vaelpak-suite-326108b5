@@ -279,12 +279,20 @@ function injectDialogStyle() {
 .lrc-add-type button, .lrc-footer > button, .lrc-warning button, .lrc-confirm button { border: 1px solid var(--border-color, #444); border-radius: 6px; background: var(--comfy-input-bg, #2c2c2c); color: inherit; padding: 4px 10px; cursor: pointer; }
 .lrc-add-type button:hover:not(:disabled), .lrc-footer > button:hover, .lrc-warning button:hover, .lrc-confirm button:hover { background: var(--border-color, #3a3a3a); }
 .lrc-add-type button:disabled { opacity: .45; cursor: default; }
+.lrc-footer > button:disabled { opacity: .45; cursor: default; }
 .lrc-editor { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .lrc-tabs { display: flex; gap: 6px; padding: 10px 12px 0; }
 .lrc-tab { padding: 6px 10px; border-radius: 6px 6px 0 0; border: 1px solid var(--border-color, #333); border-bottom: none; background: transparent; color: inherit; cursor: pointer; }
 .lrc-tab.active { background: var(--comfy-input-bg, #2c2c2c); }
 .lrc-rows { flex: 1; overflow: auto; padding: 10px 12px; border-top: 1px solid var(--border-color, #333); }
 .lrc-row { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 6px; }
+.lrc-row[draggable="true"] { cursor: grab; }
+.lrc-row.lrc-dragging { opacity: .45; }
+.lrc-row.lrc-drop-before { box-shadow: inset 0 2px 0 #5b8def; }
+.lrc-row.lrc-drop-after { box-shadow: inset 0 -2px 0 #5b8def; }
+.lrc-drag-handle { width: 12px; flex: 0 0 12px; text-align: center; letter-spacing: -3px; opacity: .45; cursor: grab; user-select: none; }
+.lrc-row:hover .lrc-drag-handle { opacity: .8; }
+.lrc-drag-handle-empty { visibility: hidden; }
 .lrc-row:nth-child(odd) { background: rgba(255,255,255,.03); }
 .lrc-row .lrc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lrc-row .lrc-rest { opacity: .6; font-style: italic; }
@@ -536,6 +544,8 @@ function openEditor(options = {}) {
         <button type="button" class="lrc-import" title="Load lists from a JSON file">Import…</button>
         <input type="file" class="lrc-import-file" accept="application/json,.json" hidden>
         <span class="lrc-spacer"></span>
+        <button type="button" class="lrc-undo" title="Undo the last list change" disabled>Undo</button>
+        <button type="button" class="lrc-redo" title="Redo the last undone list change" disabled>Redo</button>
         <button type="button" class="lrc-cancel">Cancel</button>
         <button type="button" class="lrc-save">Save</button>
       </footer>
@@ -568,12 +578,18 @@ function openEditor(options = {}) {
   const exportBtn = $(".lrc-export");
   const importBtn = $(".lrc-import");
   const importFile = $(".lrc-import-file");
+  const undoBtn = $(".lrc-undo");
+  const redoBtn = $(".lrc-redo");
 
   let initialSnapshot = null;
   let toastTimer = null;
   let confirmResolve = null;
   let currentResults = [];
   let activeResult = -1;
+  const undoStack = [];
+  const redoStack = [];
+  const HISTORY_LIMIT = 50;
+  let dragIndex = null;
 
   const snapshot = () =>
     JSON.stringify({
@@ -622,6 +638,38 @@ function openEditor(options = {}) {
       return;
     }
     dialog.close();
+  }
+
+  function updateHistoryButtons() {
+    undoBtn.disabled = undoStack.length === 0;
+    redoBtn.disabled = redoStack.length === 0;
+  }
+
+  function recordUndo() {
+    undoStack.push(clone(draft));
+    if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+    redoStack.length = 0;
+    updateHistoryButtons();
+  }
+
+  function restoreDraft(next) {
+    draft = next;
+    if (!draft[currentType]) currentType = Object.keys(draft)[0] ?? "IMAGE";
+    if (!draft[currentType]) draft[currentType] = { out: [], in: [] };
+    errorEl.textContent = "";
+    renderAll();
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(clone(draft));
+    restoreDraft(undoStack.pop());
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(clone(draft));
+    restoreDraft(redoStack.pop());
   }
 
   const onDocPointerDown = (event) => {
@@ -700,6 +748,7 @@ function openEditor(options = {}) {
       remove.setAttribute("aria-label", remove.title);
       remove.addEventListener("click", (event) => {
         event.stopPropagation();
+        recordUndo();
         delete draft[type];
         if (currentType === type) {
           currentType = Object.keys(draft)[0] ?? "IMAGE";
@@ -741,7 +790,28 @@ function openEditor(options = {}) {
     const target = index + delta;
     const lastMovable = list.includes("...") ? list.length - 2 : list.length - 1;
     if (target < 0 || target > lastMovable) return;
+    recordUndo();
     [list[index], list[target]] = [list[target], list[index]];
+    renderRows();
+  }
+
+  function clearDropMarkers(except = null) {
+    for (const row of rowsEl.querySelectorAll(".lrc-row")) {
+      if (row !== except) row.classList.remove("lrc-drop-before", "lrc-drop-after");
+    }
+  }
+
+  function reorderRows(from, to) {
+    const list = currentList();
+    if (from < 0 || from >= list.length || list[from] === "...") return;
+    if (to < 0) to = 0;
+    if (to > list.length) to = list.length;
+    if (from === to || from + 1 === to) return;
+    recordUndo();
+    const [item] = list.splice(from, 1);
+    if (from < to) to -= 1;
+    list.splice(to, 0, item);
+    pinSentinel(list);
     renderRows();
   }
 
@@ -773,6 +843,55 @@ function openEditor(options = {}) {
       const labelText = isSentinel ? "… remaining core suggestions" : displayNameFor(name);
       const row = document.createElement("div");
       row.className = "lrc-row" + (isSentinel ? " lrc-row-sentinel" : "");
+      row.draggable = !isSentinel;
+      const handle = document.createElement("span");
+      handle.className = "lrc-drag-handle" + (isSentinel ? " lrc-drag-handle-empty" : "");
+      handle.textContent = isSentinel ? "" : "⋮⋮";
+      handle.setAttribute("aria-hidden", "true");
+      if (!isSentinel) handle.title = "Drag to reorder";
+      row.appendChild(handle);
+
+      row.addEventListener("dragover", (event) => {
+        if (dragIndex === null) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+        const rect = row.getBoundingClientRect();
+        const after = !isSentinel && event.clientY > rect.top + rect.height / 2;
+        clearDropMarkers(row);
+        row.classList.remove("lrc-drop-before", "lrc-drop-after");
+        row.classList.add(after ? "lrc-drop-after" : "lrc-drop-before");
+      });
+      row.addEventListener("dragleave", (event) => {
+        if (!row.contains(event.relatedTarget)) row.classList.remove("lrc-drop-before", "lrc-drop-after");
+      });
+      row.addEventListener("drop", (event) => {
+        if (dragIndex === null) return;
+        event.preventDefault();
+        const rect = row.getBoundingClientRect();
+        const after = !isSentinel && event.clientY > rect.top + rect.height / 2;
+        const from = dragIndex;
+        const target = index + (after ? 1 : 0);
+        dragIndex = null;
+        clearDropMarkers();
+        reorderRows(from, target);
+      });
+
+      if (!isSentinel) {
+        row.addEventListener("dragstart", (event) => {
+          dragIndex = index;
+          row.classList.add("lrc-dragging");
+          if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", String(index));
+          }
+        });
+        row.addEventListener("dragend", () => {
+          dragIndex = null;
+          clearDropMarkers();
+          row.classList.remove("lrc-dragging");
+        });
+      }
+
       const label = document.createElement("span");
       label.className =
         "lrc-name" +
@@ -808,6 +927,7 @@ function openEditor(options = {}) {
       remove.title = isSentinel ? "Hide remaining core suggestions" : `Remove ${labelText}`;
       remove.setAttribute("aria-label", remove.title);
       remove.addEventListener("click", () => {
+        recordUndo();
         list.splice(index, 1);
         renderRows();
       });
@@ -846,6 +966,7 @@ function openEditor(options = {}) {
     renderSort();
     renderRows();
     closeResults();
+    updateHistoryButtons();
   }
 
   async function resetType(type) {
@@ -854,6 +975,7 @@ function openEditor(options = {}) {
       "Reset type",
     );
     if (!ok) return;
+    recordUndo();
     const shipped = defaults.types?.[type];
     const entry = Array.isArray(shipped) ? { out: shipped, in: shipped } : shipped;
     draft[type] = entry
@@ -868,6 +990,7 @@ function openEditor(options = {}) {
     if (!name) return;
     const list = currentList();
     if (list.includes(name)) return;
+    recordUndo();
     const rest = list.indexOf("...");
     if (rest >= 0) list.splice(rest, 0, name);
     else list.push(name);
@@ -988,7 +1111,10 @@ function openEditor(options = {}) {
   addTypeBtn.addEventListener("click", () => {
     const type = typeSelect.value;
     if (!type) return;
-    if (!draft[type]) draft[type] = { out: [], in: [] };
+    if (!draft[type]) {
+      recordUndo();
+      draft[type] = { out: [], in: [] };
+    }
     currentType = type;
     renderAll();
   });
@@ -1010,6 +1136,7 @@ function openEditor(options = {}) {
       if (!ok) return;
     }
     const source = collectDraft()[currentType] ?? { out: ["..."], in: ["..."] };
+    recordUndo();
     draft[target] = { out: source.out.slice(), in: source.in.slice() };
     currentType = target;
     errorEl.textContent = "";
@@ -1074,6 +1201,9 @@ function openEditor(options = {}) {
 
   removeMissingBtn.addEventListener("click", () => {
     const list = currentList();
+    const missing = list.filter((name) => name !== "..." && !isKnownNode(name));
+    if (!missing.length) return;
+    recordUndo();
     for (let i = list.length - 1; i >= 0; i -= 1) {
       if (list[i] !== "..." && !isKnownNode(list[i])) list.splice(i, 1);
     }
@@ -1107,6 +1237,7 @@ function openEditor(options = {}) {
         errorEl.textContent = "Import failed: no valid types found.";
         return;
       }
+      recordUndo();
       draft = imported;
       currentType = Object.keys(draft)[0] ?? "IMAGE";
       if (!draft[currentType]) draft[currentType] = { out: [], in: [] };
@@ -1116,6 +1247,26 @@ function openEditor(options = {}) {
     } catch (error) {
       errorEl.textContent = `Import failed: ${error?.message ?? error}`;
     }
+  });
+
+  undoBtn.addEventListener("click", undo);
+  redoBtn.addEventListener("click", redo);
+  dialog.addEventListener("keydown", (event) => {
+    if (!(event.ctrlKey || event.metaKey)) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && key !== "y") return;
+    const target = event.target;
+    if (
+      target?.tagName === "INPUT" ||
+      target?.tagName === "TEXTAREA" ||
+      target?.tagName === "SELECT" ||
+      target?.isContentEditable
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (key === "y" || event.shiftKey) redo();
+    else undo();
   });
 
   for (const button of dialog.querySelectorAll(".lrc-sort button")) {
@@ -1134,6 +1285,7 @@ function openEditor(options = {}) {
       showToast("Remaining defaults are already included.");
       return;
     }
+    recordUndo();
     list.push("...");
     renderRows();
   });
@@ -1147,6 +1299,8 @@ function openEditor(options = {}) {
     await clearUserTypes();
     userTypes = null;
     draft = clone(defaults.types ?? {});
+    undoStack.length = 0;
+    redoStack.length = 0;
     currentType = Object.keys(draft)[0] ?? "IMAGE";
     if (!draft[currentType]) draft[currentType] = { out: [], in: [] };
     await setSetting(SETTING_ENABLED, true);

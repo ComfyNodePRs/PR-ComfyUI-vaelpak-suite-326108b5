@@ -16,7 +16,8 @@ The editor has two directions: **From output** lists nodes that accept the selec
 
 ![Link Customizer editor](docs/images/editor.jpg)
 
-- Use the search box to add nodes, the arrows to reorder, and × to remove.
+- Use the search box to add nodes, drag the **⋮⋮** handle (or use the arrows) to reorder, and × to remove.
+- **Undo** and **Redo** are in the footer; Ctrl+Z and Ctrl+Shift+Z work when focus is outside a text field.
 - Arrow keys and Page Up/Page Down move through the search results; Enter adds the highlighted node, and Escape closes the list.
 - Use **Usage** or **A–Z** next to the search box to change how results are sorted.
 - Add a data type by choosing it in the **Add or copy a type** dropdown and clicking **Add type**.

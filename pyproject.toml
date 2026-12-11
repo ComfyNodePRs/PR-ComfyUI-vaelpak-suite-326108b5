@@ -13,3 +13,4 @@ Repository = "https://github.com/Vaelek/ComfyUI-vaelpak-suite"
 [tool.comfy]
 PublisherId = "vaelek"
 DisplayName = "Vaelpak Suite"
+Icon = "https://raw.githubusercontent.com/Vaelek/ComfyUI-vaelpak-suite/main/docs/icon.png"
