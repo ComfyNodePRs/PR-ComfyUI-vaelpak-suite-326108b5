@@ -3,7 +3,6 @@ import { api } from "../../scripts/api.js";
 
 const LOG = "[VaelpakLinkCustomizer]";
 const CONFIG_URL = new URL("./link-release-config.json", import.meta.url);
-const FALLBACK_CONFIG_URL = "/extensions/comfyui-link-release-customizer/link-release-config.json";
 const USER_FILE = "link-release-customizer.json";
 const OUT = "slot_types_default_out";
 const IN = "slot_types_default_in";
@@ -41,7 +40,7 @@ async function loadJson(url) {
 }
 
 async function loadDefaults() {
-  return (await loadJson(CONFIG_URL)) ?? (await loadJson(FALLBACK_CONFIG_URL));
+  return await loadJson(CONFIG_URL);
 }
 
 async function loadUserTypes() {
