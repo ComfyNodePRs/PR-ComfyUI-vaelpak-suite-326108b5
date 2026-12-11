@@ -310,7 +310,8 @@ function injectDialogStyle() {
 .lrc-node-search::placeholder { color: color-mix(in srgb, var(--fg-color, #ddd) 55%, #5b8def 45%); opacity: 1; }
 .lrc-node-search:hover { border-color: #7aa7ff; }
 .lrc-node-search:focus { outline: none; border-color: #8ab4ff; box-shadow: 0 0 0 2px rgba(91, 141, 239, .28); }
-.lrc-add-rest { white-space: nowrap; }
+.lrc-add-rest { white-space: nowrap; border: 1px solid var(--border-color, #444); border-radius: 6px; background: var(--comfy-input-bg, #2c2c2c); color: inherit; padding: 4px 10px; cursor: pointer; }
+.lrc-add-rest:hover { background: var(--border-color, #3a3a3a); }
 .lrc-sort { display: flex; border: 1px solid var(--border-color, #444); border-radius: 6px; overflow: hidden; }
 .lrc-sort button { padding: 4px 8px; border: 0; border-radius: 0; background: transparent; color: inherit; font-size: 12px; cursor: pointer; }
 .lrc-sort button + button { border-left: 1px solid var(--border-color, #444); }
@@ -751,7 +752,9 @@ function openEditor(options = {}) {
     const isMissing = (name) => name !== "..." && !isKnownNode(name, registry);
     const missingCount = list.filter(isMissing).length;
 
-    addRestBtn.disabled = list.includes("...");
+    addRestBtn.title = list.includes("...")
+      ? "Remaining defaults are already included"
+      : "Append the remaining core suggestions";
     removeMissingBtn.hidden = missingCount === 0;
     removeMissingBtn.textContent = missingCount > 1 ? `Remove missing (${missingCount})` : "Remove missing";
     removeMissingBtn.title = missingCount ? `Remove ${missingCount} missing node${missingCount === 1 ? "" : "s"} from this list` : "";
@@ -1127,7 +1130,11 @@ function openEditor(options = {}) {
 
   addRestBtn.addEventListener("click", () => {
     const list = currentList();
-    if (!list.includes("...")) list.push("...");
+    if (list.includes("...")) {
+      showToast("Remaining defaults are already included.");
+      return;
+    }
+    list.push("...");
     renderRows();
   });
 
