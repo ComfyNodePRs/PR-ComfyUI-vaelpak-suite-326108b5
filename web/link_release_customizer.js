@@ -115,6 +115,27 @@ function isKnownNode(name, registry = nodeRegistry()) {
   return name === "Reroute" || registry[name] !== undefined;
 }
 
+function normalizeTypes(types) {
+  if (!types || typeof types !== "object" || Array.isArray(types)) return null;
+  const out = {};
+  for (const [type, entry] of Object.entries(types)) {
+    if (typeof type !== "string" || !type) continue;
+    if (type === "__proto__" || type === "constructor" || type === "prototype") continue;
+    const directions = Array.isArray(entry) ? { out: entry, in: entry } : entry;
+    if (!directions || typeof directions !== "object") continue;
+    const clean = {};
+    for (const direction of ["out", "in"]) {
+      const list = directions[direction];
+      if (!Array.isArray(list)) continue;
+      const kept = list.filter((name) => typeof name === "string" && name);
+      pinSentinel(kept);
+      clean[direction] = kept.length ? kept : ["..."];
+    }
+    if (Object.keys(clean).length) out[type] = clean;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 function effectiveTypes() {
   return userTypes ?? defaults?.types ?? {};
 }
@@ -251,8 +272,9 @@ function injectDialogStyle() {
 .lrc-type .lrc-remove-type { margin-left: auto; }
 .lrc-type .lrc-reset-type, .lrc-type .lrc-remove-type { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; opacity: .5; }
 .lrc-type .lrc-reset-type:hover, .lrc-type .lrc-remove-type:hover { opacity: 1; }
-.lrc-add-type { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--border-color, #333); }
-.lrc-add-type select { flex: 1; min-width: 0; }
+.lrc-add-type { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-top: 1px solid var(--border-color, #333); }
+.lrc-add-type select { flex: 1 1 100%; min-width: 0; }
+.lrc-add-type button { flex: 1; }
 .lrc-editor { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .lrc-tabs { display: flex; gap: 6px; padding: 10px 12px 0; }
 .lrc-tab { padding: 6px 10px; border-radius: 6px 6px 0 0; border: 1px solid var(--border-color, #333); border-bottom: none; background: transparent; color: inherit; cursor: pointer; }
@@ -470,6 +492,7 @@ function openEditor(options = {}) {
           <div class="lrc-add-type">
             <select class="lrc-type-select"></select>
             <button type="button" class="lrc-add-type-btn">Add</button>
+            <button type="button" class="lrc-copy-type-btn" title="Copy the current type's lists to the selected type">Copy to</button>
           </div>
         </aside>
         <section class="lrc-editor">
@@ -485,14 +508,14 @@ function openEditor(options = {}) {
               <button type="button" class="lrc-warning-reload">Reload</button>
             </div>
             <div class="lrc-add-row">
-              <input type="text" class="lrc-node-search" aria-label="Search compatible nodes" placeholder="Search compatible nodes…">
+              <input type="text" class="lrc-node-search" aria-label="Search compatible nodes" aria-controls="lrc-results" aria-expanded="false" aria-autocomplete="list" placeholder="Search compatible nodes…">
               <div class="lrc-sort" role="group" aria-label="Sort search results">
                 <button type="button" data-sort="usage" aria-pressed="true" title="Sort by usage and match score">Usage</button>
                 <button type="button" data-sort="az" aria-pressed="false" title="Sort alphabetically">A–Z</button>
               </div>
               <button type="button" class="lrc-add-rest" title="Append the remaining core suggestions">+ Remaining</button>
             </div>
-            <div class="lrc-results"></div>
+            <div class="lrc-results" id="lrc-results" role="listbox" aria-label="Compatible nodes"></div>
           </div>
         </section>
       </div>
@@ -500,6 +523,9 @@ function openEditor(options = {}) {
       <footer class="lrc-footer">
         <button type="button" class="lrc-reset">Reset all</button>
         <button type="button" class="lrc-remove-missing" hidden>Remove missing</button>
+        <button type="button" class="lrc-export" title="Download the current lists as JSON">Export…</button>
+        <button type="button" class="lrc-import" title="Load lists from a JSON file">Import…</button>
+        <input type="file" class="lrc-import-file" accept="application/json,.json" hidden>
         <span class="lrc-spacer"></span>
         <button type="button" class="lrc-cancel">Cancel</button>
         <button type="button" class="lrc-save">Save</button>
@@ -528,10 +554,16 @@ function openEditor(options = {}) {
   const confirmBox = $(".lrc-confirm");
   const warningEl = $(".lrc-warning");
   const removeMissingBtn = $(".lrc-remove-missing");
+  const copyTypeBtn = $(".lrc-copy-type-btn");
+  const exportBtn = $(".lrc-export");
+  const importBtn = $(".lrc-import");
+  const importFile = $(".lrc-import-file");
 
   let initialSnapshot = null;
   let toastTimer = null;
   let confirmResolve = null;
+  let currentResults = [];
+  let activeResult = -1;
 
   const snapshot = () =>
     JSON.stringify({
@@ -585,7 +617,7 @@ function openEditor(options = {}) {
   const onDocPointerDown = (event) => {
     if (!dialog.isConnected) return;
     if (!dialog.querySelector(".lrc-add-node")?.contains(event.target)) {
-      resultsEl.classList.remove("open");
+      closeResults();
     }
   };
   document.addEventListener("pointerdown", onDocPointerDown, true);
@@ -789,7 +821,7 @@ function openEditor(options = {}) {
     renderTabs();
     renderSort();
     renderRows();
-    resultsEl.classList.remove("open");
+    closeResults();
   }
 
   async function resetType(type) {
@@ -818,34 +850,83 @@ function openEditor(options = {}) {
     renderRows();
   }
 
+  function collectDraft() {
+    return normalizeTypes(draft) ?? {};
+  }
+
+  function updateResultsAria() {
+    const open = resultsEl.classList.contains("open");
+    searchInput.setAttribute("aria-expanded", String(open));
+    if (open && activeResult >= 0 && currentResults[activeResult]) {
+      searchInput.setAttribute("aria-activedescendant", `lrc-result-${activeResult}`);
+    } else {
+      searchInput.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  function closeResults() {
+    resultsEl.classList.remove("open");
+    activeResult = -1;
+    updateResultsAria();
+  }
+
+  function setActiveResult(index, scroll = true) {
+    if (!currentResults.length) {
+      activeResult = -1;
+      updateResultsAria();
+      return;
+    }
+    activeResult = (index + currentResults.length) % currentResults.length;
+    const items = resultsEl.querySelectorAll(".lrc-result");
+    items.forEach((item, i) => {
+      const active = i === activeResult;
+      item.classList.toggle("active", active);
+      item.setAttribute("aria-selected", String(active));
+    });
+    if (scroll) items[activeResult]?.scrollIntoView({ block: "nearest" });
+    updateResultsAria();
+  }
+
+  function chooseResult(index) {
+    const row = currentResults[index];
+    if (!row) return;
+    addNode(row.name);
+    searchInput.value = "";
+    closeResults();
+  }
+
   function renderResults() {
     if (!nodeSearchReady()) {
       setNodeWarning(true);
-      resultsEl.classList.remove("open");
+      closeResults();
       return;
     }
     setNodeWarning(false);
     const query = searchInput.value.trim();
-    const names = compatibleNodes(currentType, currentDir, query, sortAZ);
+    currentResults = compatibleNodes(currentType, currentDir, query, sortAZ);
     resultsEl.innerHTML = "";
-    if (!names.length) {
-      resultsEl.classList.remove("open");
+    if (!currentResults.length) {
+      closeResults();
       return;
     }
-    for (const row of names) {
+    activeResult = 0;
+    currentResults.forEach((row, index) => {
       const item = document.createElement("div");
-      item.className = "lrc-result";
+      item.className = "lrc-result" + (index === activeResult ? " active" : "");
+      item.id = `lrc-result-${index}`;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(index === activeResult));
       item.textContent = row.display;
       item.title = row.name;
+      item.addEventListener("mouseenter", () => setActiveResult(index, false));
       item.addEventListener("mousedown", (event) => {
         event.preventDefault();
-        addNode(row.name);
-        searchInput.value = "";
-        resultsEl.classList.remove("open");
+        chooseResult(index);
       });
       resultsEl.appendChild(item);
-    }
+    });
     resultsEl.classList.add("open");
+    updateResultsAria();
   }
 
   dialog.querySelector(".lrc-close").addEventListener("click", requestClose);
@@ -871,7 +952,7 @@ function openEditor(options = {}) {
     tab.addEventListener("click", () => {
       currentDir = tab.dataset.dir;
       searchInput.value = "";
-      resultsEl.classList.remove("open");
+      closeResults();
       renderTabs();
       renderRows();
     });
@@ -885,9 +966,67 @@ function openEditor(options = {}) {
     renderAll();
   });
 
+  copyTypeBtn.addEventListener("click", async () => {
+    const target = typeSelect.value;
+    if (!target) return;
+    if (target === currentType) {
+      showToast("Choose a different type to copy to.");
+      return;
+    }
+    if (draft[target]) {
+      const ok = await confirmAction(
+        `Replace the ${target} lists with the ${currentType} lists?`,
+        "Replace",
+      );
+      if (!ok) return;
+    }
+    const source = collectDraft()[currentType] ?? { out: ["..."], in: ["..."] };
+    draft[target] = { out: source.out.slice(), in: source.in.slice() };
+    currentType = target;
+    errorEl.textContent = "";
+    renderAll();
+    showToast(`Copied ${target} lists.`);
+  });
+
   searchInput.addEventListener("input", renderResults);
   searchInput.addEventListener("focus", renderResults);
   searchInput.addEventListener("click", renderResults);
+  searchInput.addEventListener("keydown", (event) => {
+    const open = resultsEl.classList.contains("open");
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!open) {
+        renderResults();
+        if (!currentResults.length) return;
+        setActiveResult(event.key === "ArrowUp" ? -1 : 0);
+        return;
+      }
+      if (!currentResults.length) {
+        renderResults();
+        if (!currentResults.length) return;
+        setActiveResult(0);
+        return;
+      }
+      setActiveResult(activeResult + (event.key === "ArrowDown" ? 1 : -1));
+      return;
+    }
+    if (!open) return;
+    if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      setActiveResult(event.key === "Home" ? 0 : -1);
+      return;
+    }
+    if (event.key === "Enter" && activeResult >= 0) {
+      event.preventDefault();
+      chooseResult(activeResult);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeResults();
+    }
+  });
 
   dialog.querySelector(".lrc-warning-retry").addEventListener("click", () => {
     poolCache.clear();
@@ -906,6 +1045,44 @@ function openEditor(options = {}) {
       if (list[i] !== "..." && !isKnownNode(list[i])) list.splice(i, 1);
     }
     renderRows();
+  });
+
+  exportBtn.addEventListener("click", () => {
+    const payload = JSON.stringify({ types: collectDraft() }, null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "link-release-customizer.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("Exported lists.");
+  });
+
+  importBtn.addEventListener("click", () => importFile.click());
+
+  importFile.addEventListener("change", async () => {
+    const file = importFile.files?.[0];
+    importFile.value = "";
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const imported = normalizeTypes(data?.types ?? data);
+      if (!imported) {
+        errorEl.textContent = "Import failed: no valid types found.";
+        return;
+      }
+      draft = imported;
+      currentType = Object.keys(draft)[0] ?? "IMAGE";
+      if (!draft[currentType]) draft[currentType] = { out: [], in: [] };
+      errorEl.textContent = "";
+      renderAll();
+      showToast("Imported lists. Save to keep them.");
+    } catch (error) {
+      errorEl.textContent = `Import failed: ${error?.message ?? error}`;
+    }
   });
 
   for (const button of dialog.querySelectorAll(".lrc-sort button")) {
@@ -948,19 +1125,7 @@ function openEditor(options = {}) {
   });
 
   dialog.querySelector(".lrc-save").addEventListener("click", async () => {
-    const cleaned = {};
-    for (const [type, entry] of Object.entries(draft)) {
-      const directions = Array.isArray(entry) ? { out: entry, in: entry } : entry;
-      const out = {};
-      for (const direction of ["out", "in"]) {
-        const list = directions[direction];
-        if (!Array.isArray(list)) continue;
-        const kept = list.filter((name) => typeof name === "string" && name);
-        pinSentinel(kept);
-        out[direction] = kept.length ? kept : ["..."];
-      }
-      if (Object.keys(out).length) cleaned[type] = out;
-    }
+    const cleaned = collectDraft();
 
     try {
       errorEl.textContent = "";

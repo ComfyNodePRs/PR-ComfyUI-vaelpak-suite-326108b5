@@ -17,10 +17,13 @@ The editor has two directions: **From output** lists nodes that accept the selec
 ![Link Customizer editor](docs/images/editor.jpg)
 
 - Use the search box to add nodes, the arrows to reorder, and × to remove.
+- Arrow keys move through the search results; Enter adds the highlighted node, and Escape closes the list.
 - Use **Usage** or **A–Z** next to the search box to change how results are sorted.
+- To copy the current type's lists, choose the target type in the selector and click **Copy to**.
 - **+ Remaining** restores the default suggestions after you remove them; the remaining-defaults entry always stays at the bottom.
 - **Reset all** restores every type; each type also has its own reset button.
 - **Enabled** turns the customized lists on or off, and **Max suggestions** sets how many entries a type shows.
+- **Export…** downloads the current lists as JSON. **Import…** loads a saved list file into the editor; click **Save** to keep it.
 - If a node class is missing, its row is marked with **⚠** and kept when you save; reinstall the pack to restore it. Use **Remove missing** to clean it up.
 
 Your lists are stored in `user/default/link-release-customizer.json`. Copy that file to back them up or move them to another install.
