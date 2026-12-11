@@ -110,8 +110,9 @@ function clampLimit(value) {
 }
 
 function buildList(current, spec, exclude, registry, limit) {
-  const custom = spec.filter((name) => name !== "...");
-  const remainder = spec.includes("...")
+  const effective = spec.length ? spec : ["..."];
+  const custom = effective.filter((name) => name !== "...");
+  const remainder = effective.includes("...")
     ? current.filter((name) => !custom.includes(name))
     : [];
   const result = [];
@@ -245,7 +246,9 @@ function injectDialogStyle() {
 .lrc-row .lrc-rest { opacity: .6; font-style: italic; }
 .lrc-row button { padding: 1px 6px; }
 .lrc-add-node { border-top: 1px solid var(--border-color, #333); padding: 10px 12px; position: relative; }
-.lrc-add-node input { width: 100%; box-sizing: border-box; }
+.lrc-add-row { display: flex; gap: 6px; }
+.lrc-add-row input { flex: 1; min-width: 0; box-sizing: border-box; }
+.lrc-add-rest { white-space: nowrap; }
 .lrc-results { position: absolute; left: 12px; right: 12px; bottom: 48px; max-height: 220px; overflow: auto; background: var(--comfy-menu-bg, #202020); border: 1px solid var(--border-color, #444); border-radius: 6px; display: none; z-index: 5; }
 .lrc-results.open { display: block; }
 .lrc-result { padding: 5px 8px; cursor: pointer; }
@@ -423,7 +426,10 @@ function openEditor(options = {}) {
           </div>
           <div class="lrc-rows"></div>
           <div class="lrc-add-node">
-            <input type="text" class="lrc-node-search" placeholder="Search compatible nodes…">
+            <div class="lrc-add-row">
+              <input type="text" class="lrc-node-search" placeholder="Search compatible nodes…">
+              <button type="button" class="lrc-add-rest" title="Append the remaining core suggestions">+ Remaining</button>
+            </div>
             <div class="lrc-results"></div>
           </div>
         </section>
@@ -449,6 +455,7 @@ function openEditor(options = {}) {
   const rowsEl = $(".lrc-rows");
   const searchInput = $(".lrc-node-search");
   const resultsEl = $(".lrc-results");
+  const addRestBtn = $(".lrc-add-rest");
   const errorEl = $(".lrc-error");
 
   const onDocPointerDown = (event) => {
@@ -536,10 +543,11 @@ function openEditor(options = {}) {
   function renderRows() {
     rowsEl.innerHTML = "";
     const list = currentList();
+    addRestBtn.disabled = list.includes("...");
     if (list.length === 0) {
       const empty = document.createElement("div");
       empty.className = "lrc-rest";
-      empty.textContent = "No entries. Add nodes with the search below.";
+      empty.textContent = "No entries. Add nodes with the search below, or restore the remaining defaults.";
       rowsEl.appendChild(empty);
       return;
     }
@@ -658,6 +666,12 @@ function openEditor(options = {}) {
   searchInput.addEventListener("input", renderResults);
   searchInput.addEventListener("focus", renderResults);
 
+  addRestBtn.addEventListener("click", () => {
+    const list = currentList();
+    if (!list.includes("...")) list.push("...");
+    renderRows();
+  });
+
   dialog.querySelector(".lrc-reset").addEventListener("click", async () => {
     await clearUserTypes();
     userTypes = null;
@@ -682,9 +696,10 @@ function openEditor(options = {}) {
       for (const direction of ["out", "in"]) {
         const list = directions[direction];
         if (!Array.isArray(list)) continue;
-        out[direction] = list.filter(
+        const filtered = list.filter(
           (name) => typeof name === "string" && name && (name === "..." || !registry || registry[name] !== undefined),
         );
+        out[direction] = filtered.length ? filtered : ["..."];
       }
       if (Object.keys(out).length) cleaned[type] = out;
     }

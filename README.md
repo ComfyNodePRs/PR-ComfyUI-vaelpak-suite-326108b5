@@ -17,7 +17,7 @@ In the dialog:
 
 - Left: data types. Use **Add** to create a new type; **×** removes one.
 - Right: **From output** (nodes that accept this type) and **From input** (nodes that produce it).
-- Reorder with ▲/▼, remove with ×, add nodes with the search box. Only compatible node classes are offered; empty queries are ordered by usage frequency then name, and typed queries use fuzzy matching (score, then frequency, then name). Rows and results show the node title; the underlying class name is kept in the tooltip and in the saved config.
+- Reorder with ▲/▼, remove with ×, add nodes with the search box. Only compatible node classes are offered; empty queries are ordered by usage frequency then name, and typed queries use fuzzy matching (score, then frequency, then name). Rows and results show the node title; the underlying class name is kept in the tooltip and in the saved config. **+ Remaining** restores the `"..."` entry after removing it.
 - **Save** applies immediately and writes your config; **Reset to defaults** deletes your saved config and restores the shipped lists.
 - **Enabled** and **Max suggestions** are the same values as the native settings entries.
 
@@ -40,7 +40,7 @@ Saved config lives at `user/default/link-release-customizer.json`. The shipped d
 
 - `out` is used when dragging **from an output** pin.
 - `in` is used when dragging **from an input** pin.
-- `"..."` appends the remaining core suggestions in their current order. Omit it to replace the list.
+- `"..."` appends the remaining core suggestions in their current order. Omit it to replace the list. An empty list is treated the same as `["..."]`, so a type never ends up with no suggestions.
 - `exclude` is an optional per-type array of class names to drop.
 - A bare array is shorthand for the same list in both directions.
 - Unknown class names are skipped with a console warning.
