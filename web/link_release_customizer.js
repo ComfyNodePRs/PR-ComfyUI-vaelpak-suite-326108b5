@@ -262,18 +262,25 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function getNodeDefStore() {
+function getPinia() {
   try {
     for (const selector of ["#vue-app", "#app", ".vue-app"]) {
       const root = document.querySelector(selector);
       const pinia = root?.__vue_app__?.config?.globalProperties?.$pinia;
-      const store = pinia?._s?.get("nodeDef");
-      if (store) return store;
+      if (pinia) return pinia;
     }
-    return null;
   } catch (error) {
-    return null;
+    // ignore
   }
+  return null;
+}
+
+function getNodeDefStore() {
+  return getPinia()?._s?.get("nodeDef") ?? null;
+}
+
+function getNodeFrequencyStore() {
+  return getPinia()?._s?.get("nodeFrequency") ?? null;
 }
 
 const poolCache = new Map();
@@ -327,19 +334,46 @@ function compatiblePool(type, direction) {
 
 function compatibleNodes(type, direction, query) {
   const pool = compatiblePool(type, direction);
+  const frequency = getNodeFrequencyStore();
+  const label = (row) => String(row.display_name ?? row.name ?? "");
+  const freq = (row) => {
+    try {
+      return Number(frequency?.getNodeFrequency?.(row)) || 0;
+    } catch (error) {
+      return 0;
+    }
+  };
   const q = query.trim().toLowerCase();
-  if (!q) return pool.slice(0, 60).map((row) => row.name);
+
+  if (!q) {
+    return pool
+      .slice()
+      .sort(
+        (a, b) =>
+          freq(b) - freq(a) ||
+          label(a).localeCompare(label(b), undefined, { sensitivity: "base" }),
+      )
+      .slice(0, 60)
+      .map((row) => row.name);
+  }
 
   return pool
     .map((row) => ({
       name: row.name,
+      label: label(row),
+      frequency: freq(row),
       score: Math.max(
         fuzzyScore(q, row.name),
         fuzzyScore(q, row.display_name ?? row.name),
       ),
     }))
     .filter((row) => row.score > 0)
-    .sort((a, b) => b.score - a.score || a.name.length - b.name.length)
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.frequency - a.frequency ||
+        a.label.localeCompare(b.label, undefined, { sensitivity: "base" }),
+    )
     .slice(0, 60)
     .map((row) => row.name);
 }
