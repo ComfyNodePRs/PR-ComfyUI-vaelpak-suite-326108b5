@@ -290,7 +290,7 @@ function injectDialogStyle() {
 .lrc-row.lrc-dragging { opacity: .45; }
 .lrc-row.lrc-drop-before { box-shadow: inset 0 2px 0 #5b8def; }
 .lrc-row.lrc-drop-after { box-shadow: inset 0 -2px 0 #5b8def; }
-.lrc-drag-handle { width: 12px; flex: 0 0 12px; text-align: center; letter-spacing: -3px; opacity: .45; cursor: grab; user-select: none; }
+.lrc-drag-handle { width: 16px; flex: 0 0 16px; text-align: center; letter-spacing: 0; opacity: .45; cursor: grab; user-select: none; }
 .lrc-row:hover .lrc-drag-handle { opacity: .8; }
 .lrc-drag-handle-empty { visibility: hidden; }
 .lrc-row:nth-child(odd) { background: rgba(255,255,255,.03); }
@@ -784,17 +784,6 @@ function openEditor(options = {}) {
     return pinSentinel(entry[currentDir]);
   }
 
-  function move(index, delta) {
-    const list = currentList();
-    if (list[index] === "...") return;
-    const target = index + delta;
-    const lastMovable = list.includes("...") ? list.length - 2 : list.length - 1;
-    if (target < 0 || target > lastMovable) return;
-    recordUndo();
-    [list[index], list[target]] = [list[target], list[index]];
-    renderRows();
-  }
-
   function clearDropMarkers(except = null) {
     for (const row of rowsEl.querySelectorAll(".lrc-row")) {
       if (row !== except) row.classList.remove("lrc-drop-before", "lrc-drop-after");
@@ -900,26 +889,6 @@ function openEditor(options = {}) {
       label.textContent = missing ? `⚠ ${labelText}` : labelText;
       label.title = isSentinel ? "" : missing ? `${name} — node class not installed` : name;
       row.appendChild(label);
-
-      if (!isSentinel) {
-        const up = document.createElement("button");
-        up.type = "button";
-        up.textContent = "▲";
-        up.disabled = index === 0;
-        up.title = `Move ${labelText} up`;
-        up.setAttribute("aria-label", up.title);
-        up.addEventListener("click", () => move(index, -1));
-        row.appendChild(up);
-
-        const down = document.createElement("button");
-        down.type = "button";
-        down.textContent = "▼";
-        down.disabled = index === list.length - 1 || list[index + 1] === "...";
-        down.title = `Move ${labelText} down`;
-        down.setAttribute("aria-label", down.title);
-        down.addEventListener("click", () => move(index, 1));
-        row.appendChild(down);
-      }
 
       const remove = document.createElement("button");
       remove.type = "button";
